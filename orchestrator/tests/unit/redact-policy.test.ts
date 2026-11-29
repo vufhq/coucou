@@ -114,7 +114,7 @@ describe("rule levels", () => {
 });
 
 describe("using a page", () => {
-  const click = (effect: string) => ({ op: "browser.click", args: { ref: "e3", element: "Post reply", effect } }) as Parameters<typeof decide>[0];
+  const click = (effect: string, element = "Post reply") => ({ op: "browser.click", args: { ref: "e3", element, effect } }) as Parameters<typeof decide>[0];
   const at = (ruleLevel: 1 | 2 | 3 | 4, submitsToday = 0) => ({ approvedDomains: [], ruleLevel, browser: { submitsToday, submitBudget: 10 } });
 
   it("reads a page without asking, at every level", () => {
@@ -137,8 +137,24 @@ describe("using a page", () => {
   });
 
   it("lets a click that sends nothing through from level 2", () => {
-    expect(decide(click("none"), at(1)).verdict).toBe("approve");
-    for (const level of [2, 3, 4] as const) expect(decide(click("none"), at(level)).verdict).toBe("allow");
+    expect(decide(click("none", "Reviews"), at(1)).verdict).toBe("approve");
+    for (const level of [2, 3, 4] as const) expect(decide(click("none", "Reviews"), at(level)).verdict).toBe("allow");
+  });
+
+  it("sends back, before any card, a click whose name says it does more than declared", () => {
+    for (const level of [1, 2, 3, 4] as const) {
+      expect(decide(click("submit", "Checkout"), at(level))).toEqual({
+        verdict: "deny",
+        reason: `"Checkout" looks like it spends money: propose it again with "effect": "payment" (it then waits for the user)`,
+      });
+      expect(decide(click("none", "Post reply"), at(level))).toEqual({
+        verdict: "deny",
+        reason: `"Post reply" looks like it sends or changes something: propose it again with "effect": "submit"`,
+      });
+      expect(decide(click("payment", "Checkout"), at(level)).verdict).toBe("approve");
+    }
+    const download = { op: "browser.download", args: { ref: "e1", element: "Buy the PDF", path: "a.pdf" } } as Parameters<typeof decide>[0];
+    expect(decide(download, at(4)).verdict).toBe("deny");
   });
 
   it("asks before sending something at level 2, and at level 3 past the day's budget", () => {

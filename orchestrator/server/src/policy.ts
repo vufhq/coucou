@@ -1,7 +1,16 @@
 // What may run without a human, what needs a click, and what never runs.
 // The model only proposes; this is where its proposal becomes a decision.
 
-import { DEFAULT_RULE_LEVEL, isPrivateHost, type Operation, type RuleLevel } from "@vufh-orchestrator/protocol";
+import {
+  BrowserEffect,
+  DEFAULT_RULE_LEVEL,
+  effectCovers,
+  effectOfName,
+  effectRefusal,
+  isPrivateHost,
+  type Operation,
+  type RuleLevel,
+} from "@vufh-orchestrator/protocol";
 
 export type Verdict =
   | { verdict: "allow" }
@@ -146,18 +155,29 @@ export function decide(op: Operation, ctx: PolicyContext): Verdict {
     // Using a page the agent already opened: filling a field, choosing an
     // option, going back, saving a file it links to. Nothing leaves the
     // browser until a click or a key sends it, below.
+    case "browser.download": {
+      // A download is a click: a "Buy" passed off as one goes through browser.click.
+      const required = effectOfName(String(a.element));
+      if (required !== "none") return { verdict: "deny", reason: effectRefusal(required, `"${String(a.element)}"`) };
+      return level === 1 ? { verdict: "approve", reason: EVERYTHING } : { verdict: "allow" };
+    }
     case "browser.type":
     case "browser.select":
     case "browser.back":
-    case "browser.download":
       return level === 1 ? { verdict: "approve", reason: EVERYTHING } : { verdict: "allow" };
     // A click or a key: what it does is what the model declared, which the
     // worker checks against the element. Spending money asks at every level;
     // sending something asks at level 2, and at level 3 past the day's budget.
+    // A click whose very name says it does more is sent back before any card:
+    // the user is asked about what it does, never about a lesser label.
     case "browser.click":
     case "browser.press": {
       const what = op.op === "browser.click" ? `"${String(a.element)}"` : `the ${String(a.key)} key`;
-      const effect = String(a.effect);
+      const effect = BrowserEffect.catch("none").parse(a.effect);
+      if (op.op === "browser.click") {
+        const required = effectOfName(String(a.element));
+        if (!effectCovers(effect, required)) return { verdict: "deny", reason: effectRefusal(required, what) };
+      }
       if (effect === "payment") return { verdict: "approve", reason: `spending money always needs the user's approval: ${what}` };
       if (level === 1) return { verdict: "approve", reason: `${EVERYTHING}: ${what}` };
       if (effect !== "submit" || level === 4) return { verdict: "allow" };

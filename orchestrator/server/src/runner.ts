@@ -119,6 +119,7 @@ Your computer:
 Your browser:
 - It is a real browser, used like a person would: open a page, take a browser.snapshot, then click, type, choose and
   press keys by ref. Each of those steps answers with the page as it is afterwards, with new refs: use the latest ones.
+  A snapshot gives the page's text after its elements, cut to fit: read all of it with browser.extract_text.
 - "element" is the element's name as the snapshot shows it; a step whose ref no longer names that element is refused.
 - "effect" says what a click or key does beyond the page: "none" opens, expands, searches, filters or closes a banner;
   "submit" sends, posts, saves, deletes, books or signs up (a change someone else sees); "payment" spends money. Say it

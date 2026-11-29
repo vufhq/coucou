@@ -25,7 +25,15 @@ import { lookup } from "node:dns/promises";
 import { access, chmod, mkdir, rename, stat, unlink } from "node:fs/promises";
 import { isIP } from "node:net";
 import { dirname, join } from "node:path";
-import { MAX_BROWSER_DOWNLOAD_BYTES, isPrivateHost, type BrowserEffect, type OpArgs } from "@vufh-orchestrator/protocol";
+import {
+  MAX_BROWSER_DOWNLOAD_BYTES,
+  effectCovers,
+  effectOfName,
+  effectRefusal,
+  isPrivateHost,
+  type BrowserEffect,
+  type OpArgs,
+} from "@vufh-orchestrator/protocol";
 import { PathError, inside } from "../paths.ts";
 import type { OpContext, OpResult } from "../worker.ts";
 
@@ -123,27 +131,17 @@ export async function blockedHost(host: string): Promise<boolean> {
 
 // ── What a step does, as far as the worker can tell ──────────────────────────
 
-/** Words on a button or a link that spend money. A backstop, not a list of every shop. */
-const PAYMENT_WORDS =
-  /\b(?:buy|purchase|pay|checkout|check out|place (?:my |your |the )?order|order now|complete (?:my |your |the )?(?:order|purchase)|confirm (?:and pay|(?:my |your |the )?(?:order|purchase|payment))|donate|acheter|payer|commander|paiement|comprar|pagar|kaufen|bezahlen)\b/i;
-
-/** Words that send, publish or change something someone else sees. */
-const SUBMIT_WORDS =
-  /\b(?:send|submit|post|comment|publish|delete|remove|confirm|save|sign up|register|create (?:an |my |your )?account|reply|tweet|share|invite|transfer|subscribe|unsubscribe|book|reserve|envoyer|publier|supprimer|confirmer|valider|enregistrer|partager|s'inscrire|inscription|répondre|réserver|enviar|publicar|eliminar|borrar|guardar|senden|löschen|speichern)\b/i;
-
 /** Pages where sending a form is paying. */
 const PAYMENT_PAGE = /checkout|payment|billing|purchase|\/pay(?:\/|$)|commande|paiement/i;
-
-const RANK: Record<BrowserEffect, number> = { none: 0, submit: 1, payment: 2 };
 
 /**
  * The least a click on this element does, from its name, the name the model
  * gave it, whether it sends a form, and the page it is on.
  */
 export function requiredEffect(el: PageElement, claimed: string, pageUrl: string): BrowserEffect {
-  const words = `${el.name} ${claimed}`;
-  if (PAYMENT_WORDS.test(words)) return "payment";
-  if (!el.submitsForm && !SUBMIT_WORDS.test(words)) return "none";
+  const byName = effectOfName(`${el.name} ${claimed}`);
+  if (byName === "payment") return "payment";
+  if (!el.submitsForm && byName === "none") return "none";
   let path = "";
   try {
     path = new URL(pageUrl).pathname;
@@ -169,12 +167,7 @@ export function keyEffect(key: string, focused: PageElement | null, pageUrl: str
 }
 
 function checkEffect(required: BrowserEffect, declared: BrowserEffect, what: string): void {
-  if (RANK[declared] >= RANK[required]) return;
-  throw new BrowserError(
-    required === "payment"
-      ? `${what} looks like it spends money: propose it again with "effect": "payment" (it then waits for the user)`
-      : `${what} looks like it sends or changes something: propose it again with "effect": "submit"`,
-  );
+  if (!effectCovers(declared, required)) throw new BrowserError(effectRefusal(required, what));
 }
 
 const norm = (s: string) =>
