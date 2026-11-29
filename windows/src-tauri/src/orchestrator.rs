@@ -1059,6 +1059,51 @@ pub async fn orchestrator_delete_memory(app: AppHandle, agent_id: String, note_i
     .await
 }
 
+/// The fields a skill may carry from HQ; anything else stays behind.
+const SKILL_FIELDS: [&str; 4] = ["name", "description", "instructions", "agentIds"];
+
+#[tauri::command]
+pub async fn orchestrator_skills(app: AppHandle) -> Result<Value, String> {
+    api(&app, Method::GET, "/api/skills", None).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_create_skill(app: AppHandle, skill: Value) -> Result<Value, String> {
+    api(&app, Method::POST, "/api/skills", Some(selected_fields(&skill, &SKILL_FIELDS))).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_update_skill(app: AppHandle, skill_id: String, changes: Value) -> Result<Value, String> {
+    let body = selected_fields(&changes, &SKILL_FIELDS);
+    api(&app, Method::PATCH, &format!("/api/skills/{}", segment(&skill_id)?), Some(body)).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_delete_skill(app: AppHandle, skill_id: String) -> Result<Value, String> {
+    api(&app, Method::DELETE, &format!("/api/skills/{}", segment(&skill_id)?), None).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_profile(app: AppHandle) -> Result<Value, String> {
+    api(&app, Method::GET, "/api/profile", None).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_add_fact(app: AppHandle, text: String) -> Result<Value, String> {
+    api(&app, Method::POST, "/api/profile", Some(json!({ "text": text }))).await
+}
+
+/// The user's click on Keep: from then on every agent reads that fact.
+#[tauri::command]
+pub async fn orchestrator_keep_fact(app: AppHandle, fact_id: String) -> Result<Value, String> {
+    api(&app, Method::POST, &format!("/api/profile/{}/keep", segment(&fact_id)?), None).await
+}
+
+#[tauri::command]
+pub async fn orchestrator_delete_fact(app: AppHandle, fact_id: String) -> Result<Value, String> {
+    api(&app, Method::DELETE, &format!("/api/profile/{}", segment(&fact_id)?), None).await
+}
+
 #[tauri::command]
 pub async fn orchestrator_decide(app: AppHandle, agent_id: String, approval_id: String, approve: bool) -> Result<Value, String> {
     let body = json!({ "approvalId": segment(&approval_id)?, "decision": if approve { "approve" } else { "reject" } });
@@ -1302,6 +1347,12 @@ mod tests {
             &["name", "color", "role", "outfit", "teamId", "order", "computerId", "persona"],
         );
         assert_eq!(body.as_object().unwrap().len(), 8);
+        let skill = selected_fields(
+            &json!({ "name": "Weekly report", "description": "d", "instructions": "i", "agentIds": [], "source": "agent", "createdBy": "x" }),
+            &SKILL_FIELDS,
+        );
+        assert_eq!(skill.as_object().unwrap().len(), 4);
+        assert!(skill.get("source").is_none());
         assert!(body.get("kind").is_none());
         assert!(body.get("status").is_none());
         assert!(body.get("unknown").is_none());

@@ -13,7 +13,10 @@ import {
   ApprovalDecision,
   CreateAgentRequest,
   CreateGoalRequest,
+  CreateFactRequest,
   CreateNoteRequest,
+  CreateSkillRequest,
+  UpdateSkillRequest,
   CreateTeamRequest,
   CreateTaskRequest,
   GoalRunRequest,
@@ -33,7 +36,7 @@ import { runBackendJob, type Downloads, type JobSignals } from "./jobs.ts";
 import { redactText } from "./redact.ts";
 import type { Runner } from "./runner.ts";
 import { resumePoint, streamEvents } from "./sse.ts";
-import type { Store } from "./store.ts";
+import { LibraryError, type Store } from "./store.ts";
 import { nextScheduleTime } from "./scheduler.ts";
 import { bearerMatches } from "./tokens.ts";
 import type { VmProbe } from "./vm.ts";
@@ -413,6 +416,86 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
       return reply.code(404).send({ error: "not_found" });
     }
     events.emit("memory.updated", req.params.id, null, {});
+    return { ok: true };
+  });
+
+  // ── Skills and what the agents know about the user: shared by every agent,
+  // changed here by the user's own clicks in HQ. ──────────────────────────────
+
+  const libraryChanged = (type: "skills.updated" | "profile.updated") => events.emit(type, chiefId(), null, {});
+  /** A request refused as asked (a name taken, a full library) says why; anything else is a real error. */
+  const refused = (reply: FastifyReply, err: unknown) => {
+    if (err instanceof LibraryError) return reply.code(409).send({ error: "conflict", message: err.message });
+    throw err;
+  };
+  const unknownAgents = (ids: readonly string[] | undefined) => (ids ?? []).filter((id) => !store.agent(id));
+
+  app.get("/api/skills", async () => ({ skills: store.skills() }));
+
+  app.post("/api/skills", async (req, reply) => {
+    const body = CreateSkillRequest.safeParse(req.body);
+    if (!body.success) return bad(reply, body.error);
+    const strangers = unknownAgents(body.data.agentIds);
+    if (strangers.length) return bad(reply, `unknown agent ${strangers[0]}`);
+    try {
+      const skill = store.createSkill({ ...body.data, source: "user" });
+      libraryChanged("skills.updated");
+      return reply.code(201).send({ skill });
+    } catch (err) {
+      return refused(reply, err);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/skills/:id", async (req, reply) => {
+    const body = UpdateSkillRequest.safeParse(req.body);
+    if (!body.success) return bad(reply, body.error);
+    const strangers = unknownAgents(body.data.agentIds);
+    if (strangers.length) return bad(reply, `unknown agent ${strangers[0]}`);
+    try {
+      const skill = store.updateSkill(req.params.id, body.data);
+      if (!skill) return reply.code(404).send({ error: "not_found" });
+      libraryChanged("skills.updated");
+      return { skill };
+    } catch (err) {
+      return refused(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/skills/:id", async (req, reply) => {
+    if (!store.deleteSkill(req.params.id)) return reply.code(404).send({ error: "not_found" });
+    libraryChanged("skills.updated");
+    return { ok: true };
+  });
+
+  app.get("/api/profile", async () => ({ facts: store.facts() }));
+
+  app.post("/api/profile", async (req, reply) => {
+    const body = CreateFactRequest.safeParse(req.body);
+    if (!body.success) return bad(reply, body.error);
+    try {
+      const fact = runner.addUserFact(body.data.text);
+      if (!fact) return bad(reply, "fact is empty after removing control characters");
+      return reply.code(201).send({ fact });
+    } catch (err) {
+      return refused(reply, err);
+    }
+  });
+
+  // The user keeps a fact an agent proposed: from now on every agent reads it.
+  app.post<{ Params: { id: string } }>("/api/profile/:id/keep", async (req, reply) => {
+    try {
+      const fact = store.keepFact(req.params.id);
+      if (!fact) return reply.code(404).send({ error: "not_found" });
+      libraryChanged("profile.updated");
+      return { fact };
+    } catch (err) {
+      return refused(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/profile/:id", async (req, reply) => {
+    if (!store.deleteFact(req.params.id)) return reply.code(404).send({ error: "not_found" });
+    libraryChanged("profile.updated");
     return { ok: true };
   });
 

@@ -14,6 +14,7 @@ import { HUB_ICONS } from "../hub/ui";
 import { clear, h, svg } from "../views/dom";
 import { rowTime } from "./activity";
 import { agentAvatar, avatarSignature } from "./avatar";
+import type { ProfileWatch } from "./library";
 import type { HqStore } from "./types";
 
 const PINNED_KEY = "hq.pinned";
@@ -29,6 +30,10 @@ const GLYPHS = {
   person: "M12 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 19.5a7 7 0 0 1 14 0",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   chevron: "M7 9.5l5 5 5-5",
+  // An open book: the skills every agent shares.
+  skills: "M12 6.5C10 5 7.5 4.5 4 4.5v13c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-13c-3.5 0-6 .5-8 2zM12 6.5v13",
+  // A card with a face: what the agents know about the user.
+  you: "M4 5.5h16v13H4zM9 9.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 16.5a3 3 0 0 1 6 0M14.5 10h3M14.5 13h3",
 };
 const CROSS = "M6 6l12 12M18 6 6 18";
 
@@ -57,7 +62,7 @@ function saveIds(key: string, ids: string[]) {
 
 // ── The sidebar ───────────────────────────────────────────────────────────────
 
-export function mountSidebar(root: HTMLElement, store: HqStore): void {
+export function mountSidebar(root: HTMLElement, store: HqStore, profile?: ProfileWatch): void {
   let pins = loadIds(PINNED_KEY);
   let collapsed = new Set(loadIds(COLLAPSED_KEY));
 
@@ -273,6 +278,19 @@ export function mountSidebar(root: HTMLElement, store: HqStore): void {
     glyph(GLYPHS.activity, 16), h("span", { text: tl("Activity") }));
   activityEntry.addEventListener("click", () => store.setView("activity"));
 
+  // ── What every agent shares: skills, and what they know about the user ──
+
+  const skillsEntry = h("button", { class: "hq-activity-entry" }, glyph(GLYPHS.skills, 16), h("span", { text: tl("Skills") }));
+  skillsEntry.addEventListener("click", () => store.setView("skills"));
+  const youEntry = h("button", { class: "hq-activity-entry" }, glyph(GLYPHS.you, 16), h("span", { text: tl("About you") }));
+  youEntry.addEventListener("click", () => store.setView("you"));
+  // Something an agent noticed waits for Keep or Dismiss.
+  const youDot = h("i", { class: "hq-needs hq-lib-dot", title: tl("Needs you"), hidden: true });
+  youEntry.append(youDot);
+  profile?.subscribe(() => {
+    youDot.hidden = profile.waiting() === 0;
+  });
+
   // ── Pinned faces, sections and rows ──
 
   const pinned = h("div", { class: "hq-pinned" });
@@ -380,8 +398,10 @@ export function mountSidebar(root: HTMLElement, store: HqStore): void {
     const coworkers = snap.agents.filter((a) => a.kind !== "chief").sort(byOrder);
     // Agent rows show selected only while their conversation is on screen.
     const selectedId = snap.view === "chat" ? snap.selectedId : null;
-    activityEntry.classList.toggle("selected", snap.view === "activity");
-    activityEntry.setAttribute("aria-pressed", String(snap.view === "activity"));
+    for (const [entry, view] of [[activityEntry, "activity"], [skillsEntry, "skills"], [youEntry, "you"]] as const) {
+      entry.classList.toggle("selected", snap.view === view);
+      entry.setAttribute("aria-pressed", String(snap.view === view));
+    }
 
     if (!snap.agents.length && snap.error) {
       list.append(h("div", { class: "hq-side-empty", text: snap.error }));
@@ -419,7 +439,7 @@ export function mountSidebar(root: HTMLElement, store: HqStore): void {
   connect.addEventListener("click", () => void Bridge.openHubPage("integrations"));
   const bottom = h("div", { class: "hq-side-bottom" }, me, connect);
 
-  root.append(top, activityEntry, pinned, list, bottom);
+  root.append(top, activityEntry, skillsEntry, youEntry, pinned, list, bottom);
   store.subscribe(render);
   render();
 }

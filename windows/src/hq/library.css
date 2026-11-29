@@ -1,0 +1,107 @@
+/* vufh HQ: Skills and About you (library.ts). The header, list, cards, inputs
+   and buttons are Activity's and the side panel's; only the column, the skill
+   card's layout and the agents' ticks are new. */
+
+.hq-lib .hq-act-list {
+  padding: 0 24px 24px;
+}
+
+.hq-lib-spacer {
+  flex: 1;
+}
+
+.hq-lib-intro {
+  margin: 0;
+  padding: 12px 24px 4px;
+  max-width: 720px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hq-secondary);
+}
+
+.hq-lib-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+  padding-top: 12px;
+}
+
+.hq-lib-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hq-lib-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hq-lib-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hq-lib-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.hq-lib-name {
+  font: 600 13.5px var(--font);
+  color: var(--hq-text);
+}
+
+/* The first lines of what the agents follow. */
+.hq-lib-instructions {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--hq-body);
+}
+
+.hq-lib-textarea {
+  min-height: 160px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.hq-lib-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.hq-lib-agents:empty {
+  display: none;
+}
+
+.hq-lib-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--hq-body);
+}
+
+.hq-lib-fact {
+  align-items: center;
+}
+
+.hq-lib-fact-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+/* The sidebar entry's dot, at its end like an agent row's. */
+.hq-activity-entry .hq-lib-dot {
+  margin-inline-start: auto;
+}

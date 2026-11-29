@@ -9,6 +9,7 @@ import "./sidebar.css";
 import "./thread.css";
 import "./panel.css";
 import "./activity.css";
+import "./library.css";
 import { Bridge, onEvent } from "../core/bridge";
 import type { Settings } from "../core/state";
 import { onLanguageChange, resolveLanguage, setLanguage, systemLanguages, tl } from "../i18n/i18n";
@@ -21,6 +22,7 @@ import { createHqStore } from "./store";
 import { mountSidebar } from "./sidebar";
 import { mountConversation } from "./conversation";
 import { mountActivity } from "./activity";
+import { createProfileWatch, mountProfile, mountSkills } from "./library";
 import { mountPanel } from "./panel";
 import { mountPalette } from "./palette";
 
@@ -69,13 +71,18 @@ async function main() {
   const sidebar = h("aside", { class: "hq-sidebar" });
   const conversation = h("main", { class: "hq-conversation" });
   const activity = h("main", { class: "hq-activity", hidden: true });
+  const skills = h("main", { class: "hq-activity hq-lib", hidden: true });
+  const you = h("main", { class: "hq-activity hq-lib", hidden: true });
   const panel = h("aside", { class: "hq-panel", hidden: true });
-  root.append(sidebar, conversation, activity, panel);
+  root.append(sidebar, conversation, activity, skills, you, panel);
 
   const store = createHqStore();
-  mountSidebar(sidebar, store);
+  const profile = createProfileWatch();
+  mountSidebar(sidebar, store, profile);
   mountConversation(conversation, store);
   mountActivity(activity, store);
+  mountSkills(skills, store);
+  mountProfile(you, store, profile);
   mountPanel(panel, store);
   mountPalette(document.body, store);
   store.subscribe(wakeMinis);
@@ -84,6 +91,8 @@ async function main() {
     const snap = store.snapshot();
     conversation.hidden = snap.view !== "chat";
     activity.hidden = snap.view !== "activity";
+    skills.hidden = snap.view !== "skills";
+    you.hidden = snap.view !== "you";
     panel.hidden = snap.view !== "chat" || !snap.panel;
     root.classList.toggle("with-panel", !panel.hidden);
   };
@@ -104,6 +113,7 @@ async function main() {
   document.addEventListener("visibilitychange", wakeMinis);
   setShown(await Bridge.hqShown());
   await store.start();
+  profile.start();
 }
 
 void main();

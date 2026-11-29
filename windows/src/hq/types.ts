@@ -43,8 +43,11 @@ export type ThreadItem =
   /** The agent asks the user something (only in a task the user started). */
   | { kind: "question"; key: string; taskId: string; questionId: string; text: string; options: string[] };
 
-/** What the main column shows: one agent's conversation, or every task (Activity). */
-export type HqView = "chat" | "activity";
+/**
+ * What the main column shows: one agent's conversation, every task (Activity),
+ * the skills every agent shares, or what the agents know about the user.
+ */
+export type HqView = "chat" | "activity" | "skills" | "you";
 /** The side panel on the right: the agent's computer, goals, memory and files, or its settings. */
 export type HqPanel = "agent" | "settings";
 

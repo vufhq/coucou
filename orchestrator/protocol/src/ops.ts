@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { AgentId, AgentOutfit } from "./tasks.ts";
+import { SkillDescription, SkillInstructions, SkillName } from "./library.ts";
 
 /**
  * A path inside the task's own folder: relative, forward slashes, no `..`,
@@ -229,6 +230,10 @@ export const MANAGEMENT_OPS = {
     .strict(),
   "agent.answer": z.object({ taskId: z.string().min(1), answer: z.string().trim().min(1).max(2_000) }).strict(),
   "agent.wait": z.object({ taskIds: z.array(z.string().min(1)).max(12).optional() }).strict(),
+  // Reads one of the skills the agent may use: its instructions come back to follow.
+  "skill.use": z.object({ name: SkillName }).strict(),
+  // Saves a procedure for later, or replaces the skill of that name. Always waits for the user.
+  "skill.save": z.object({ name: SkillName, description: SkillDescription, instructions: SkillInstructions }).strict(),
 } as const;
 
 export const OPS = { ...WORKER_OPS, ...MANAGEMENT_OPS } as const;

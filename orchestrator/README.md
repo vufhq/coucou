@@ -294,6 +294,30 @@ redacted before storage, and every prompt receives them inside a `<memory>`
 block explicitly labelled as background, never instructions. When the limit is
 reached, the oldest agent-written notes are removed first.
 
+## Skills and what the agents know about you
+
+Both are shared by every agent and change only with your click.
+
+- **Skills** are named ways of working (`GET/POST /api/skills`, `PATCH/DELETE
+  /api/skills/:id`; at most 100): a name, when to use it, Markdown
+  instructions, and the agents that may use it (none listed: every agent). An
+  agent's prompt lists its skills by name and description inside `<skills>`;
+  `skill.use {"name"}` returns the instructions, which the prompt then shows
+  whole, for the rest of the task, as the user's own (outside the fence that
+  marks pages and programs). `skill.save {"name","description","instructions"}`
+  asks you at every level, with the instructions on the card; approved, it
+  creates the skill for every agent, or replaces the words of the one with that
+  name (who uses it stays as you set it). Coworkers may use both.
+- **About you** (`GET/POST /api/profile`, `POST /api/profile/:id/keep`,
+  `DELETE /api/profile/:id`): facts of up to 300 characters. Yours are kept at
+  once (at most 60); a task may end with `"aboutUser": [...]` (at most two),
+  which wait as proposals (at most 20, the oldest pushed out) until you keep or
+  dismiss them in HQ. Only kept facts reach the agents, in every prompt, inside
+  an `<about_user>` block labelled as background: a page an agent read cannot
+  write into what every agent believes about you.
+
+Changes send `skills.updated` and `profile.updated` (under Tofu's id).
+
 ## Models
 
 Each task runs on one model profile, picked on the Tasks page (or `modelProfileId` in `POST /api/tasks`).
@@ -413,8 +437,9 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
   copies the branch out with `git clone --bare --no-local` and pushes from that
   clean copy. Disconnecting forgets the tokens; revoke the app on github.com
   to cut it off there too.
-- **Needs your click at every level:** creating or retiring an agent, and
-  spending money on a website. vufh
+- **Needs your click at every level:** creating or retiring an agent,
+  spending money on a website, saving a skill, and keeping a fact an agent
+  noticed about you. vufh
   never approves on its own; approving a site remembers it.
 - **Always refused:** the host machine, the LAN, cloud metadata, URLs with
   credentials, and paths or command arguments that leave the task folder.

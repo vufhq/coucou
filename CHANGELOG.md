@@ -4,6 +4,17 @@
 
 vufh HQ: a team of AI agents on their own computers, run from Windows.
 
+- **Skills** — HQ's sidebar has a Skills page: ways of working, each with a
+  name, when to use it and how, for every agent or the ones you pick. An agent
+  sees its skills by name in every task and reads the one that fits before it
+  starts. When you show an agent how you like something done, it can offer to
+  save it as a skill; saving one always asks you first, with the steps on the
+  card
+- **About you** — what every agent knows about you, on its own page in HQ.
+  What you add there reaches every agent in every task. An agent can notice
+  something about you (a preference, a goal, a person) as it finishes a task;
+  it waits on the page, with a dot in the sidebar, until you keep or dismiss
+  it, and no agent reads it before you keep it. No computer update needed
 - **Agents use websites, not only read them** — besides opening a page,
   reading it and taking a screenshot, an agent now sees what one can use on a
   page (links, buttons, fields, lists), clicks, fills in fields, picks from a

@@ -48,7 +48,7 @@ describe("decisions", () => {
     });
     expect(parseDecision({ kind: "done", summary: "All set" })).toEqual({
       ok: true,
-      decision: { kind: "done", summary: "All set", remember: [], goalAchieved: false },
+      decision: { kind: "done", summary: "All set", remember: [], aboutUser: [], goalAchieved: false },
     });
   });
 
