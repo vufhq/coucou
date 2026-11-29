@@ -15,6 +15,15 @@ export interface PolicyContext {
   ruleLevel?: RuleLevel;
   /** For git.*: left out, every GitHub operation is refused. */
   github?: GithubContext;
+  /** For a click or a key press that sends something: left out, a level-3 agent asks. */
+  browser?: BrowserContext;
+}
+
+export interface BrowserContext {
+  /** Clicks and key presses that sent something on a website, started today by this agent. */
+  submitsToday: number;
+  /** How many a level-3 agent sends a day before it asks again. */
+  submitBudget: number;
 }
 
 export interface GithubContext {
@@ -62,6 +71,21 @@ export function describeTarget(op: Operation): string {
       return String(a.path);
     case "browser.screenshot":
       return String(a.name);
+    case "browser.click":
+      return `"${String(a.element)}"`;
+    case "browser.type": {
+      const text = String(a.text).replace(/\s+/g, " ");
+      return `"${String(a.element)}" ← "${text.length > 80 ? `${text.slice(0, 80)}…` : text}"`;
+    }
+    case "browser.select":
+      return `"${String(a.element)}" → "${String(a.option)}"`;
+    case "browser.press":
+      return String(a.key);
+    case "browser.download":
+      return `"${String(a.element)}" → ${String(a.path)}`;
+    case "browser.snapshot":
+    case "browser.back":
+      return "";
     case "git.clone":
       return `${String(a.repo)} → ${String(a.dir)}`;
     case "git.push":
@@ -115,9 +139,35 @@ export function decide(op: Operation, ctx: PolicyContext): Verdict {
     // Reading what is already there never asks.
     case "browser.extract_text":
     case "browser.screenshot":
+    case "browser.snapshot":
     case "fs.list":
     case "fs.read":
       return { verdict: "allow" };
+    // Using a page the agent already opened: filling a field, choosing an
+    // option, going back, saving a file it links to. Nothing leaves the
+    // browser until a click or a key sends it, below.
+    case "browser.type":
+    case "browser.select":
+    case "browser.back":
+    case "browser.download":
+      return level === 1 ? { verdict: "approve", reason: EVERYTHING } : { verdict: "allow" };
+    // A click or a key: what it does is what the model declared, which the
+    // worker checks against the element. Spending money asks at every level;
+    // sending something asks at level 2, and at level 3 past the day's budget.
+    case "browser.click":
+    case "browser.press": {
+      const what = op.op === "browser.click" ? `"${String(a.element)}"` : `the ${String(a.key)} key`;
+      const effect = String(a.effect);
+      if (effect === "payment") return { verdict: "approve", reason: `spending money always needs the user's approval: ${what}` };
+      if (level === 1) return { verdict: "approve", reason: `${EVERYTHING}: ${what}` };
+      if (effect !== "submit" || level === 4) return { verdict: "allow" };
+      if (level === 2) return { verdict: "approve", reason: `sends or changes something on a website: ${what}` };
+      const budget = ctx.browser;
+      if (!budget || budget.submitsToday >= budget.submitBudget) {
+        return { verdict: "approve", reason: `past today's budget of ${budget?.submitBudget ?? 0} website submissions: ${what}` };
+      }
+      return { verdict: "allow" };
+    }
     case "fs.fetch":
     case "fs.receive":
       // A download for the user, or a file the user attached, asked by the

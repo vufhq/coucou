@@ -15,7 +15,7 @@ import type { VmProbe } from "../../server/src/vm.ts";
 import { ModelRouter } from "../../server/src/model/router.ts";
 import { BackendClient } from "../../worker/src/client.ts";
 import { Journal } from "../../worker/src/journal.ts";
-import type { BrowserDriver, BrowserPage } from "../../worker/src/ops/browser.ts";
+import type { BrowserDriver, BrowserPage, PageElement } from "../../worker/src/ops/browser.ts";
 import { Worker, type WorkerOptions } from "../../worker/src/worker.ts";
 
 export const API_TOKEN = "test-api-token-0123456789";
@@ -48,12 +48,28 @@ export async function cleanup(...dirs: string[]): Promise<void> {
 /** Every byte value once: a screenshot that survives the trip only if nothing treats it as text. */
 export const PNG_BYTES = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(Array.from({ length: 256 }, (_, i) => i))]);
 
+/** A page of the fake browser: its title, its text, and what one can use on it (refs e1, e2… in order). */
+export interface FakeSite {
+  title: string;
+  text: string;
+  elements?: Omit<PageElement, "ref">[];
+}
+
 /** Pages are whatever the test says they are; `hold()` makes the next loads hang until released. */
 export class FakeBrowser implements BrowserDriver {
-  readonly site = new Map<string, { title: string; text: string }>();
+  readonly site = new Map<string, FakeSite>();
   readonly visits: string[] = [];
+  /** What was done on pages, in order: "click Sign in", "type Email ada@example.org", "press Enter"… */
+  readonly actions: string[] = [];
+  /** Where a click on an element leads, by the element's name. */
+  readonly links = new Map<string, string>();
+  /** The agent each task's page was first asked for. */
+  readonly owners = new Map<string, string | undefined>();
+  /** The name of the element that has the keyboard focus. */
+  focus: string | null = null;
   private gate: Promise<void> | null = null;
   private current = new Map<string, string>();
+  private history = new Map<string, string[]>();
 
   hold(): () => void {
     let release!: () => void;
@@ -72,17 +88,58 @@ export class FakeBrowser implements BrowserDriver {
   installed = true;
   ready = async () => this.installed;
 
-  async page(taskId: string): Promise<BrowserPage> {
+  async page(taskId: string, agentId?: string): Promise<BrowserPage> {
+    if (!this.owners.has(taskId)) this.owners.set(taskId, agentId);
+    const here = () => this.current.get(taskId) ?? "about:blank";
+    const elements = (): PageElement[] => (this.site.get(here())?.elements ?? []).map((el, i) => ({ ref: `e${i + 1}`, ...el }));
+    const find = (ref: string) => elements().find((el) => el.ref === ref) ?? null;
+    const go = (url: string) => {
+      this.history.set(taskId, [...(this.history.get(taskId) ?? []), url]);
+      this.current.set(taskId, url);
+    };
     return {
       goto: async (url) => {
         this.visits.push(url);
         if (this.gate) await this.gate;
-        this.current.set(taskId, url);
+        go(url);
       },
-      url: () => this.current.get(taskId) ?? "about:blank",
-      title: async () => this.site.get(this.current.get(taskId) ?? "")?.title ?? "Untitled",
-      text: async () => this.site.get(this.current.get(taskId) ?? "")?.text ?? "",
+      url: here,
+      title: async () => this.site.get(here())?.title ?? "Untitled",
+      text: async () => this.site.get(here())?.text ?? "",
       screenshot: async (path) => writeFile(path, PNG_BYTES),
+      snapshot: async () => ({ url: here(), title: this.site.get(here())?.title ?? "Untitled", elements: elements(), more: 0, text: this.site.get(here())?.text ?? "" }),
+      element: async (ref) => find(ref),
+      focused: async () => elements().find((el) => el.name === this.focus) ?? null,
+      click: async (ref) => {
+        const el = find(ref);
+        this.actions.push(`click ${el?.name ?? ref}`);
+        const to = el ? this.links.get(el.name) : undefined;
+        if (to) go(to);
+      },
+      fill: async (ref, text) => {
+        this.actions.push(`type ${find(ref)?.name ?? ref} ${text}`);
+      },
+      select: async (ref, option) => {
+        const el = find(ref);
+        const chosen = el?.options?.find((o) => o.toLowerCase() === option.toLowerCase()) ?? null;
+        if (chosen) this.actions.push(`select ${el?.name} ${chosen}`);
+        return chosen;
+      },
+      press: async (key) => {
+        this.actions.push(`press ${key}`);
+      },
+      back: async () => {
+        const visited = this.history.get(taskId) ?? [];
+        if (visited.length < 2) return false;
+        visited.pop();
+        this.current.set(taskId, visited.at(-1)!);
+        return true;
+      },
+      download: async (ref, path) => {
+        this.actions.push(`download ${find(ref)?.name ?? ref}`);
+        await writeFile(path, "a file");
+        return 6;
+      },
     };
   }
 

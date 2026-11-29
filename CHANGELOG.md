@@ -4,6 +4,19 @@
 
 vufh HQ: a team of AI agents on their own computers, run from Windows.
 
+- **Agents use websites, not only read them** — besides opening a page,
+  reading it and taking a screenshot, an agent now sees what one can use on a
+  page (links, buttons, fields, lists), clicks, fills in fields, picks from a
+  list, presses keys, goes back and downloads files into the task folder. Each
+  click or key says what it does: one that sends something (a message, a post,
+  a form, a booking) asks you first at level 2, and at level 3 past
+  `ORCH_RISKY_PER_DAY` a day; one that spends money asks at every level. The
+  computer checks the element itself and refuses a "Buy" or "Send" passed off
+  as a plain click. Agents never type into a password or card field. Each
+  agent keeps its cookies between its tasks on a computer, in a folder its
+  shell cannot read. The island shows these steps as "Browses". Worker 0.7.0:
+  run `provision.ps1 -Update` once per computer; until then those steps fail
+  with "this computer's worker is too old"
 - **A name, an icon, a face and sounds of its own** — the app is vufh, its
   window vufh HQ, and Tofu is who you see: a pebble in liquid chrome, or in
   one flat colour (Settings → General → Character). He is in the island, the

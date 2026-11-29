@@ -43,7 +43,12 @@ const workspace = process.env.ORCH_WORKSPACE ?? "/workspace";
 const socket = process.env.ORCH_BACKEND_SOCKET || undefined;
 const base = socket ? "http://backend" : (process.env.ORCH_BACKEND_URL ?? `http://${await defaultGateway()}:47621`);
 const agentId = process.env.ORCH_AGENT_ID ?? "agent-01";
-const browser = playwrightDriver((line) => console.log(`vufh-worker: ${line}`));
+// Each agent's browser session (cookies, site storage) lives in the worker's
+// own folder: the agents' shell, another user, cannot read it.
+const browser = playwrightDriver({
+  log: (line) => console.log(`vufh-worker: ${line}`),
+  sessions: join(workspace, ".vufh", "browser"),
+});
 
 const worker = new Worker({
   client: new BackendClient(base, await token(), agentId, socket),

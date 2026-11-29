@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { redact, redactText } from "../../server/src/redact.ts";
 import { MODEL_OP_NAMES, parseDecision } from "@vufh-orchestrator/protocol";
-import { decide, domainOf } from "../../server/src/policy.ts";
+import { decide, describeTarget, domainOf } from "../../server/src/policy.ts";
 
 describe("redaction", () => {
   it.each([
@@ -110,5 +110,63 @@ describe("rule levels", () => {
       expect(verdict("team.retire", { agentId: "scout-2" }, level)).toBe("approve");
       expect(verdict("team.propose", { team: { name: "T" }, members: [] }, level)).toBe("approve");
     }
+  });
+});
+
+describe("using a page", () => {
+  const click = (effect: string) => ({ op: "browser.click", args: { ref: "e3", element: "Post reply", effect } }) as Parameters<typeof decide>[0];
+  const at = (ruleLevel: 1 | 2 | 3 | 4, submitsToday = 0) => ({ approvedDomains: [], ruleLevel, browser: { submitsToday, submitBudget: 10 } });
+
+  it("reads a page without asking, at every level", () => {
+    for (const level of [1, 2, 3, 4] as const) {
+      expect(decide({ op: "browser.snapshot", args: {} }, at(level)).verdict).toBe("allow");
+    }
+  });
+
+  it("fills, chooses, goes back and downloads freely, but asks for all of it at level 1", () => {
+    const steps = [
+      { op: "browser.type", args: { ref: "e1", element: "Email", text: "ada@example.org" } },
+      { op: "browser.select", args: { ref: "e2", element: "Country", option: "France" } },
+      { op: "browser.back", args: {} },
+      { op: "browser.download", args: { ref: "e4", element: "Invoice", path: "invoice.pdf" } },
+    ] as Parameters<typeof decide>[0][];
+    for (const step of steps) {
+      expect(decide(step, at(1)).verdict).toBe("approve");
+      for (const level of [2, 3, 4] as const) expect(decide(step, at(level)).verdict).toBe("allow");
+    }
+  });
+
+  it("lets a click that sends nothing through from level 2", () => {
+    expect(decide(click("none"), at(1)).verdict).toBe("approve");
+    for (const level of [2, 3, 4] as const) expect(decide(click("none"), at(level)).verdict).toBe("allow");
+  });
+
+  it("asks before sending something at level 2, and at level 3 past the day's budget", () => {
+    const asked = decide(click("submit"), at(2));
+    expect(asked).toEqual({ verdict: "approve", reason: 'sends or changes something on a website: "Post reply"' });
+    expect(decide(click("submit"), at(3, 9)).verdict).toBe("allow");
+    expect(decide(click("submit"), at(3, 10))).toEqual({ verdict: "approve", reason: `past today's budget of 10 website submissions: "Post reply"` });
+    expect(decide(click("submit"), { approvedDomains: [], ruleLevel: 3 }).verdict).toBe("approve");
+    expect(decide(click("submit"), at(4, 99)).verdict).toBe("allow");
+    const enter = { op: "browser.press", args: { key: "Enter", effect: "submit" } } as Parameters<typeof decide>[0];
+    expect(decide(enter, at(2))).toEqual({ verdict: "approve", reason: "sends or changes something on a website: the Enter key" });
+  });
+
+  it("asks before spending money at every level", () => {
+    for (const level of [1, 2, 3, 4] as const) {
+      expect(decide(click("payment"), at(level))).toEqual({
+        verdict: "approve",
+        reason: `spending money always needs the user's approval: "Post reply"`,
+      });
+    }
+  });
+
+  it("shows the element on the approval card", () => {
+    expect(describeTarget(click("payment"))).toBe('"Post reply"');
+    expect(describeTarget({ op: "browser.type", args: { ref: "e1", element: "Message", text: `hello\n${"x".repeat(100)}` } })).toBe(
+      `"Message" ← "hello ${"x".repeat(74)}…"`,
+    );
+    expect(describeTarget({ op: "browser.select", args: { ref: "e2", element: "Size", option: "M" } })).toBe('"Size" → "M"');
+    expect(describeTarget({ op: "browser.press", args: { key: "Enter", effect: "none" } })).toBe("Enter");
   });
 });

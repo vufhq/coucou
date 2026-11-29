@@ -43,10 +43,59 @@ export const HttpUrl =z.url({ protocol: /^https?$/, error: "http or https URL" }
 /** The largest file the user may attach to a message. */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
+/** The largest file browser.download keeps. */
+export const MAX_BROWSER_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+
+/** An element of the page, by the ref the latest browser.snapshot gave it. */
+export const ElementRef = z.string().regex(/^e[1-9]\d{0,4}$/, "a ref from browser.snapshot, like e12");
+
+/**
+ * The element's name as the snapshot showed it. It goes on the approval card,
+ * and the worker acts only when the ref still names that element.
+ */
+export const ElementName = z.string().trim().min(1).max(120);
+
+/**
+ * What a click or a key press does beyond the page itself, as the model sees
+ * it: "none" opens, expands, searches or filters; "submit" sends, posts,
+ * saves, deletes or signs up (a change someone else sees); "payment" spends
+ * money. The policy asks according to it, and the worker refuses a step whose
+ * element plainly does more than it says.
+ */
+export const BrowserEffect = z.enum(["none", "submit", "payment"]);
+export type BrowserEffect = z.infer<typeof BrowserEffect>;
+
+/** The keys browser.press may press, by Playwright's names. */
+export const BROWSER_KEYS = [
+  "Enter",
+  "Tab",
+  "Escape",
+  "Backspace",
+  "Space",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+] as const;
+
 export const WORKER_OPS = {
   "browser.navigate": z.object({ url: HttpUrl }).strict(),
   "browser.extract_text": z.object({ maxChars: z.number().int().min(100).max(50_000).optional() }).strict(),
   "browser.screenshot": z.object({ name: RelPath.refine((p) => p.endsWith(".png"), "must end in .png") }).strict(),
+  // The page as a list of the elements one can use, each with a ref.
+  "browser.snapshot": z.object({ maxChars: z.number().int().min(500).max(18_000).optional() }).strict(),
+  "browser.click": z.object({ ref: ElementRef, element: ElementName, effect: BrowserEffect }).strict(),
+  // Fills a field (replacing what it held). Never a password field: the model handles no password.
+  "browser.type": z.object({ ref: ElementRef, element: ElementName, text: z.string().max(4_000) }).strict(),
+  "browser.select": z.object({ ref: ElementRef, element: ElementName, option: z.string().trim().min(1).max(200) }).strict(),
+  "browser.press": z.object({ key: z.enum(BROWSER_KEYS), effect: BrowserEffect }).strict(),
+  "browser.back": z.object({}).strict(),
+  // Clicks a link or button that downloads a file, and saves it in the task folder.
+  "browser.download": z.object({ ref: ElementRef, element: ElementName, path: RelPath }).strict(),
   "fs.write_artifact": z
     .object({ path: RelPath, content: z.string().max(200_000), overwrite: z.boolean().optional() })
     .strict(),
@@ -179,6 +228,7 @@ export interface Operation {
 export const READ_ONLY_OPS: ReadonlySet<WorkerOpName> = new Set([
   "browser.navigate",
   "browser.extract_text",
+  "browser.snapshot",
   "fs.list",
   "fs.read",
   "fs.fetch",

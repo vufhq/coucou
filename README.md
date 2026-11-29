@@ -39,6 +39,11 @@ screen; nothing risky happens without your click.
 - **Real computers.** Agents run bash, Python, Node and git on their own WSL2
   VM, as a separate user that can't reach your PC or your network. Several
   computers share the work as a pool.
+- **A browser they use.** Agents open sites, click, fill in forms, pick from
+  lists, press keys and download files, as a person would, and keep their
+  cookies between tasks. Sending something on a site asks first at the default
+  level; spending money always does. They never type a password or a card
+  number.
 - **Goals and schedules.** Give an agent a standing goal, run daily, on
   weekdays or every few hours, with check-ins, questions, pause and daily
   limits.
