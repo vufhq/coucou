@@ -361,6 +361,8 @@ export class Store {
   readonly db: DatabaseSync;
   /** The computers ORCH_AGENTS names, in order; null lists every known one. */
   private configured: string[] | null = null;
+  /** When each computer's worker last called, in this run of the backend. */
+  private readonly heard = new Map<string, number>();
 
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -490,6 +492,28 @@ export class Store {
 
   touchComputer(id: string): void {
     this.db.prepare("UPDATE computers SET last_seen_at = ? WHERE id = ?").run(now(), id);
+  }
+
+  /**
+   * A call from the computer's worker arrived. After a silence, what it was
+   * running gets a new lease: the old one ran out because nobody could renew
+   * it, and within the new one each job says for itself whether it still runs.
+   * Half a lease is a silence: a worker with something to say calls more often.
+   */
+  heardFrom(id: string, leaseMs: number, at = Date.now()): void {
+    const last = this.heard.get(id);
+    this.heard.set(id, at);
+    if (last !== undefined && at - last <= leaseMs / 2) return;
+    this.db.prepare("UPDATE jobs SET lease_until = ? WHERE agent_id = ? AND status = 'claimed'").run(at + leaseMs, id);
+  }
+
+  /**
+   * When the computer's worker last called: a call that arrived, not a poll
+   * left waiting on a connection that may be dead. 0 when it has not called
+   * since the backend started.
+   */
+  heardAt(id: string): number {
+    return this.heard.get(id) ?? 0;
   }
 
   /**
@@ -1250,6 +1274,18 @@ export class Store {
   taskAnswers(id: string): AnswerRow[] {
     const row = this.db.prepare("SELECT answers FROM tasks WHERE id = ?").get(id) as Row | undefined;
     return row ? parse<AnswerRow[]>(row.answers ?? "[]") : [];
+  }
+
+  /**
+   * Time nothing ran at all (the PC asleep) comes off no task's budget. Tasks
+   * already waiting for someone or something count that wait themselves.
+   */
+  addInactiveTime(ms: number): void {
+    this.db
+      .prepare(
+        "UPDATE tasks SET inactive_ms = COALESCE(inactive_ms, 0) + ? WHERE status IN ('starting','running') AND inactive_since IS NULL",
+      )
+      .run(Math.round(ms));
   }
 
   taskInactiveMs(id: string, at = Date.now()): number {

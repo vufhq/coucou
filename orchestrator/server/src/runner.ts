@@ -202,6 +202,8 @@ export class Runner {
   private readonly modelCalls = new Map<string, AbortController>();
   private sweeper: NodeJS.Timeout | null = null;
   private stopped = false;
+  /** When the loop or the sweep last ran; a long gap means the PC slept. */
+  private aliveAt = 0;
 
   constructor(store: Store, events: EventLog, models: ModelRouter, options: RunnerOptions) {
     this.store = store;
@@ -231,6 +233,7 @@ export class Runner {
   /** Resumes every task that was in flight when the backend stopped. */
   start(): void {
     this.stopped = false;
+    this.aliveAt = Date.now();
     for (const task of this.store.inFlightTasks()) this.drive(task.id);
     this.pumpAll();
     this.sweeper = setInterval(() => this.sweep(), Math.min(1_000, this.options.pollMs));
@@ -598,6 +601,8 @@ export class Runner {
         task.id,
         open !== null && this.store.computer(this.store.job(open)?.agentId ?? this.taskComputer(task))?.status === "offline",
       );
+      // This may run before the sweep does when the PC wakes up.
+      this.skipSleep();
       if (this.activeMs(task) > task.budget.timeoutMs) {
         return this.fail(task, "timeout", "the task ran out of time");
       }
@@ -1456,11 +1461,20 @@ ${fenceText(agent.persona ?? "(none)")}
   // ── Leases, liveness, waiting ─────────────────────────────────────────────
 
   /**
-   * Jobs whose worker went quiet. A read-only one is handed out again once;
-   * anything that may have changed something is never silently re-run.
+   * Jobs their worker stopped renewing although it has called since. A
+   * read-only one is handed out again once; anything that may have changed
+   * something is never silently re-run.
+   *
+   * A computer that has not called since the lease ran out is out of reach
+   * (the network dropped, the PC slept, the backend was down), which says
+   * nothing about the job: it stays that computer's and waits for it. The
+   * worker settles it when it is heard from again: it renews what it is still
+   * running, reports what it finished, and its hello tells the rest.
    */
   sweep(at = Date.now()): void {
+    this.skipSleep(at);
     for (const job of this.store.expiredLeases(at)) {
+      if (this.store.heardAt(job.agentId) <= (job.leaseUntil ?? 0)) continue;
       if (READ_ONLY_OPS.has(job.op) && job.attempts < 2 && !job.cancelRequested) {
         this.store.requeueJob(job.id);
       } else {
@@ -1484,6 +1498,16 @@ ${fenceText(agent.persona ?? "(none)")}
       }
     }
     this.pumpAll();
+  }
+
+  /**
+   * Time this process did not run at all (the PC asleep, and every timer with
+   * it) is nobody's working time. Seen as a tick that comes far too late.
+   */
+  private skipSleep(at = Date.now()): void {
+    const last = this.aliveAt;
+    this.aliveAt = at;
+    if (last > 0 && at - last > 2 * this.options.leaseMs) this.store.addInactiveTime(at - last);
   }
 
   /** Time the task has spent working: wall time minus the time it waited for a human. */

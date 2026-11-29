@@ -83,6 +83,8 @@ export function buildGateway(deps: GatewayDeps): FastifyInstance {
     const agentId = agentForBearer(req.headers.authorization, deps.tokens);
     if (!agentId) return reply.code(401).send({ error: "unauthorized" });
     callers.set(req.raw, agentId);
+    // Any call counts: it is the worker speaking, whatever it says.
+    store.heardFrom(agentId, deps.leaseMs);
   });
   /** The agent the token belongs to. */
   const caller = (req: { raw: object }): string => callers.get(req.raw)!;
@@ -223,6 +225,9 @@ export function buildGateway(deps: GatewayDeps): FastifyInstance {
       ...store.renewLeases(body.data.agentId, body.data.running, deps.leaseMs),
       ...store.cancelRequestedJobs(body.data.agentId),
     ]);
+    // A worker back from a silence with its hands full asks for nothing new:
+    // these heartbeats are all it says, and they show the computer is there.
+    if (holdsJob(body.data.agentId)) setStatus(body.data.agentId, "busy");
     return { cancel: [...cancel] };
   });
 

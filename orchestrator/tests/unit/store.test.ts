@@ -50,6 +50,41 @@ describe("store", () => {
     expect(store.job(job.id)?.status).toBe("succeeded");
   });
 
+  it("gives a computer heard from after a silence a new lease on what it holds", () => {
+    const t = store.createTask(req("key-0000000h"), "scripted").task;
+    const job = store.createJob({ taskId: t.id, agentId: "agent-01", op: "terminal.shell", args: {}, deadlineMs: 60_000 });
+    const lease = () => store.job(job.id)?.leaseUntil;
+    const at = Date.now();
+    expect(store.heardAt("agent-01")).toBe(0);
+    // The first call since the backend started: whatever it held before is still its own.
+    store.claimJob("agent-01", 1_000);
+    store.heardFrom("agent-01", 1_000, at + 10_000);
+    expect(lease()).toBe(at + 11_000);
+    // Calls that follow each other closely leave the lease to the job's own heartbeats.
+    store.heardFrom("agent-01", 1_000, at + 10_400);
+    expect(lease()).toBe(at + 11_000);
+    // More than half a lease without a word is a silence.
+    store.heardFrom("agent-01", 1_000, at + 20_000);
+    expect(lease()).toBe(at + 21_000);
+    expect(store.heardAt("agent-01")).toBe(at + 20_000);
+    // Another computer's silence is its own.
+    expect(store.heardAt("agent-02")).toBe(0);
+  });
+
+  it("takes the time nothing ran off a working task's time only", () => {
+    const working = store.createTask(req("key-0000000i"), "scripted").task;
+    const paused = store.createTask(req("key-0000000j"), "scripted").task;
+    const queued = store.createTask(req("key-0000000k"), "scripted").task;
+    store.setTaskStatus(working.id, "running");
+    store.setTaskStatus(paused.id, "running");
+    store.setTaskStatus(paused.id, "paused");
+    const before = [working, paused, queued].map((x) => store.taskInactiveMs(x.id, 0));
+    store.addInactiveTime(60_000);
+    const after = [working, paused, queued].map((x) => store.taskInactiveMs(x.id, 0));
+    // A paused task counts its own wait already; a queued one has not started.
+    expect(after.map((ms, i) => ms - before[i]!)).toEqual([60_000, 0, 0]);
+  });
+
   it("settles an approval only once", () => {
     const t = store.createTask(req("key-0000000d"), "scripted").task;
     const a = store.createApproval({ taskId: t.id, agentId: "agent-01", step: 1, op: "fs.list", target: "", reason: "r" });
