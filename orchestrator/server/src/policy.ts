@@ -106,6 +106,14 @@ export function describeTarget(op: Operation): string {
     }
     case "team.retire":
       return `Retire agent ${String(a.agentId)}`;
+    case "skill.use":
+      return String(a.name);
+    case "skill.save": {
+      // The card shows what the agents would follow, not only its name.
+      const instructions = String(a.instructions);
+      const shown = instructions.length > 1_500 ? `${instructions.slice(0, 1_500)}…` : instructions;
+      return `Save skill "${String(a.name)}": ${String(a.description)}\n\n${shown}`;
+    }
     case "team.organize":
     case "agent.delegate":
     case "agent.answer":
@@ -226,5 +234,12 @@ export function decide(op: Operation, ctx: PolicyContext): Verdict {
     case "agent.answer":
     case "agent.wait":
       return { verdict: "allow" };
+    // Reading a skill the user wrote or approved.
+    case "skill.use":
+      return { verdict: "allow" };
+    // A skill is followed by every agent it names, in every later task: what
+    // goes in it is the user's call, at every level.
+    case "skill.save":
+      return { verdict: "approve", reason: "saving a skill changes how agents work: it always needs the user's approval" };
   }
 }

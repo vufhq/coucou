@@ -44,6 +44,11 @@ screen; nothing risky happens without your click.
   cookies between tasks. Sending something on a site asks first at the default
   level; spending money always does. They never type a password or a card
   number.
+- **Skills and what they know about you.** Write ways of working once, as
+  skills, and every agent (or the ones you pick) follows them when a task fits;
+  show an agent how you like something done and it offers to save it as a
+  skill. In About you, keep what every agent should know about you; what an
+  agent notices waits there until you keep or dismiss it.
 - **Goals and schedules.** Give an agent a standing goal, run daily, on
   weekdays or every few hours, with check-ins, questions, pause and daily
   limits.

@@ -17,13 +17,14 @@ export const RawDecision = z.object({
   question: z.string().trim().min(1).max(500).optional(),
   options: z.array(z.string().trim().min(1).max(80)).max(4).optional(),
   remember: z.array(z.string().trim().min(1).max(300)).max(3).optional(),
+  aboutUser: z.array(z.string().trim().min(1).max(300)).max(2).optional(),
   goalAchieved: z.boolean().optional(),
 });
 
 export type Decision =
   | { kind: "action"; note: string; op: Operation }
   | { kind: "ask"; question: string; options: string[] }
-  | { kind: "done"; summary: string; remember: string[]; goalAchieved: boolean };
+  | { kind: "done"; summary: string; remember: string[]; aboutUser: string[]; goalAchieved: boolean };
 
 export type ParsedDecision = { ok: true; decision: Decision } | { ok: false; error: string };
 
@@ -39,6 +40,7 @@ export function parseDecision(value: unknown): ParsedDecision {
         kind: "done",
         summary: d.summary.trim(),
         remember: d.remember ?? [],
+        aboutUser: d.aboutUser ?? [],
         goalAchieved: d.goalAchieved ?? false,
       },
     };
@@ -77,6 +79,12 @@ export const DECISION_JSON_SCHEMA = {
       maxItems: 3,
       items: { type: "string", minLength: 1, maxLength: 300 },
       description: "With kind=done: durable facts useful for later tasks.",
+    },
+    aboutUser: {
+      type: "array",
+      maxItems: 2,
+      items: { type: "string", minLength: 1, maxLength: 300 },
+      description: "With kind=done: lasting facts about the user every agent should know; the user confirms them.",
     },
     goalAchieved: { type: "boolean", description: "With kind=done: whether this goal is fully achieved." },
   },

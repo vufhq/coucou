@@ -197,6 +197,34 @@ export interface MemoryNote {
   createdAt: string;
 }
 
+/** A way of working every agent it names may read and follow (the backend's Skill). */
+export interface OrchSkill {
+  id: string;
+  name: string;
+  /** When to use it. */
+  description: string;
+  /** How, in Markdown. */
+  instructions: string;
+  /** The agents that may use it; empty for every agent. */
+  agentIds: string[];
+  source: "user" | "agent";
+  /** The agent that saved it, when one did. */
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One thing the agents know about the user; "proposed" ones wait for Keep or Dismiss. */
+export interface ProfileFact {
+  id: string;
+  text: string;
+  status: "kept" | "proposed";
+  source: "user" | "agent";
+  agentId: string | null;
+  taskId: string | null;
+  createdAt: string;
+}
+
 export interface OrchEvent {
   seq: number;
   taskId: string | null;
@@ -328,6 +356,17 @@ export const OrchestratorBridge = {
     callOrThrow<{ note: MemoryNote }>("orchestrator_add_memory", { agentId, text }),
   deleteMemory: (agentId: string, noteId: string) =>
     callOrThrow<{ ok: boolean }>("orchestrator_delete_memory", { agentId, noteId }),
+  skills: () => callOrThrow<{ skills: OrchSkill[] | null }>("orchestrator_skills"),
+  createSkill: (skill: Pick<OrchSkill, "name" | "description" | "instructions" | "agentIds">) =>
+    callOrThrow<{ skill: OrchSkill }>("orchestrator_create_skill", { skill }),
+  updateSkill: (skillId: string, changes: Partial<Pick<OrchSkill, "name" | "description" | "instructions" | "agentIds">>) =>
+    callOrThrow<{ skill: OrchSkill }>("orchestrator_update_skill", { skillId, changes }),
+  deleteSkill: (skillId: string) => callOrThrow<{ ok: boolean }>("orchestrator_delete_skill", { skillId }),
+  profile: () => callOrThrow<{ facts: ProfileFact[] | null }>("orchestrator_profile"),
+  addFact: (text: string) => callOrThrow<{ fact: ProfileFact }>("orchestrator_add_fact", { text }),
+  /** Only from the user's click on Keep. */
+  keepFact: (factId: string) => callOrThrow<{ fact: ProfileFact }>("orchestrator_keep_fact", { factId }),
+  deleteFact: (factId: string) => callOrThrow<{ ok: boolean }>("orchestrator_delete_fact", { factId }),
 };
 
 /** What a model profile is called on the page: the subscription it runs on. */

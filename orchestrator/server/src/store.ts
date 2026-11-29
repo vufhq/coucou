@@ -9,6 +9,11 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import {
   DEFAULT_BUDGET,
   DEFAULT_RULE_LEVEL,
+  MAX_KEPT_FACTS,
+  MAX_PROPOSED_FACTS,
+  MAX_SKILLS,
+  type ProfileFact,
+  type Skill,
   type Agent,
   type AgentOutfit,
   type AgentLimits,
@@ -30,6 +35,9 @@ import {
   type WorkerOpName,
   type WorkerHealth,
 } from "@vufh-orchestrator/protocol";
+
+/** A skill or a fact refused as asked (a name already taken, a full library): the user is told why. */
+export class LibraryError extends Error {}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS computers (
@@ -190,6 +198,26 @@ CREATE TABLE IF NOT EXISTS notes (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS notes_by_agent ON notes(agent_id, created_at);
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  agent_ids TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profile_facts (
+  id TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL,
+  source TEXT NOT NULL,
+  agent_id TEXT,
+  task_id TEXT,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS uploads (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -1675,6 +1703,143 @@ export class Store {
     return Number(r.changes) > 0;
   }
 
+  // ── Skills ────────────────────────────────────────────────────────────────
+
+  skills(): Skill[] {
+    return (this.db.prepare("SELECT * FROM skills ORDER BY name COLLATE NOCASE").all() as Row[]).map(toSkill);
+  }
+
+  skill(id: string): Skill | null {
+    const row = this.db.prepare("SELECT * FROM skills WHERE id = ?").get(id) as Row | undefined;
+    return row ? toSkill(row) : null;
+  }
+
+  /** By name, whatever its case. */
+  skillByName(name: string): Skill | null {
+    const row = this.db.prepare("SELECT * FROM skills WHERE name = ? COLLATE NOCASE").get(name.trim()) as Row | undefined;
+    return row ? toSkill(row) : null;
+  }
+
+  /** The skills this agent may use: the ones for every agent, and the ones naming it. */
+  skillsFor(agentId: string): Skill[] {
+    return this.skills().filter((skill) => skill.agentIds.length === 0 || skill.agentIds.includes(agentId));
+  }
+
+  createSkill(input: {
+    name: string;
+    description: string;
+    instructions: string;
+    agentIds?: readonly string[];
+    source: Skill["source"];
+    createdBy?: string | null;
+  }): Skill {
+    const name = input.name.trim();
+    if (this.skillByName(name)) throw new LibraryError(`a skill named "${name}" already exists`);
+    const count = Number((this.db.prepare("SELECT COUNT(*) AS n FROM skills").get() as Row).n);
+    if (count >= MAX_SKILLS) throw new LibraryError(`the library holds at most ${MAX_SKILLS} skills`);
+    const id = randomUUID();
+    const t = now();
+    this.db
+      .prepare(
+        `INSERT INTO skills (id, name, description, instructions, agent_ids, source, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, name, input.description.trim(), input.instructions.trim(), JSON.stringify(uniqueIds(input.agentIds)), input.source, input.createdBy ?? null, t, t);
+    return this.skill(id)!;
+  }
+
+  updateSkill(id: string, changes: { name?: string; description?: string; instructions?: string; agentIds?: readonly string[] }): Skill | null {
+    const skill = this.skill(id);
+    if (!skill) return null;
+    const name = changes.name?.trim() ?? skill.name;
+    const other = this.skillByName(name);
+    if (other && other.id !== id) throw new LibraryError(`a skill named "${name}" already exists`);
+    this.db
+      .prepare("UPDATE skills SET name = ?, description = ?, instructions = ?, agent_ids = ?, updated_at = ? WHERE id = ?")
+      .run(
+        name,
+        changes.description?.trim() ?? skill.description,
+        changes.instructions?.trim() ?? skill.instructions,
+        JSON.stringify(changes.agentIds ? uniqueIds(changes.agentIds) : skill.agentIds),
+        now(),
+        id,
+      );
+    return this.skill(id);
+  }
+
+  deleteSkill(id: string): boolean {
+    return Number(this.db.prepare("DELETE FROM skills WHERE id = ?").run(id).changes) > 0;
+  }
+
+  // ── What the agents know about the user ──────────────────────────────────
+
+  /** Proposed first (they wait for the user), then kept; newest first within each. */
+  facts(): ProfileFact[] {
+    return (
+      this.db
+        .prepare("SELECT * FROM profile_facts ORDER BY CASE status WHEN 'proposed' THEN 0 ELSE 1 END, created_at DESC, rowid DESC")
+        .all() as Row[]
+    ).map(toFact);
+  }
+
+  /** What goes into every agent's prompt, oldest first. */
+  keptFacts(): ProfileFact[] {
+    return (this.db.prepare("SELECT * FROM profile_facts WHERE status = 'kept' ORDER BY created_at, rowid").all() as Row[]).map(toFact);
+  }
+
+  fact(id: string): ProfileFact | null {
+    const row = this.db.prepare("SELECT * FROM profile_facts WHERE id = ?").get(id) as Row | undefined;
+    return row ? toFact(row) : null;
+  }
+
+  /**
+   * The user's fact is kept at once; an agent's waits for the user. The same
+   * text (whatever its case) is not added twice. An agent's proposals past
+   * the limit push out its oldest; the user's past the limit are refused.
+   */
+  addFact(input: { text: string; source: ProfileFact["source"]; agentId?: string | null; taskId?: string | null }): ProfileFact {
+    const text = input.text.trim();
+    const same = this.db.prepare("SELECT * FROM profile_facts WHERE lower(text) = lower(?) LIMIT 1").get(text) as Row | undefined;
+    if (same) {
+      if (input.source === "user" && same.status === "proposed") return this.keepFact(String(same.id))!;
+      return toFact(same);
+    }
+    const status: ProfileFact["status"] = input.source === "user" ? "kept" : "proposed";
+    if (status === "kept" && this.countFacts("kept") >= MAX_KEPT_FACTS) {
+      throw new LibraryError(`at most ${MAX_KEPT_FACTS} facts are kept; remove one first`);
+    }
+    const id = randomUUID();
+    this.db
+      .prepare("INSERT INTO profile_facts (id, text, status, source, agent_id, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, text, status, input.source, input.agentId ?? null, input.taskId ?? null, now());
+    const excess = this.countFacts("proposed") - MAX_PROPOSED_FACTS;
+    if (excess > 0) {
+      this.db
+        .prepare("DELETE FROM profile_facts WHERE id IN (SELECT id FROM profile_facts WHERE status = 'proposed' ORDER BY created_at, rowid LIMIT ?)")
+        .run(excess);
+    }
+    // The newest proposal is never the one pushed out.
+    return this.fact(id)!;
+  }
+
+  /** The user keeps a proposed fact. */
+  keepFact(id: string): ProfileFact | null {
+    const fact = this.fact(id);
+    if (!fact) return null;
+    if (fact.status === "kept") return fact;
+    if (this.countFacts("kept") >= MAX_KEPT_FACTS) throw new LibraryError(`at most ${MAX_KEPT_FACTS} facts are kept; remove one first`);
+    this.db.prepare("UPDATE profile_facts SET status = 'kept' WHERE id = ?").run(id);
+    return this.fact(id);
+  }
+
+  deleteFact(id: string): boolean {
+    return Number(this.db.prepare("DELETE FROM profile_facts WHERE id = ?").run(id).changes) > 0;
+  }
+
+  private countFacts(status: ProfileFact["status"]): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM profile_facts WHERE status = ?").get(status) as Row).n);
+  }
+
   // ── Events ────────────────────────────────────────────────────────────────
 
   /** Appends an event; the per-task sequence is assigned in the same transaction. */
@@ -1821,6 +1986,37 @@ function toGoal(r: Row): Goal {
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };
+}
+
+function toSkill(r: Row): Skill {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    description: String(r.description),
+    instructions: String(r.instructions),
+    agentIds: parse<string[]>(r.agent_ids ?? "[]"),
+    source: String(r.source) as Skill["source"],
+    createdBy: (r.created_by as string | null) ?? null,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+function toFact(r: Row): ProfileFact {
+  return {
+    id: String(r.id),
+    text: String(r.text),
+    status: String(r.status) as ProfileFact["status"],
+    source: String(r.source) as ProfileFact["source"],
+    agentId: (r.agent_id as string | null) ?? null,
+    taskId: (r.task_id as string | null) ?? null,
+    createdAt: String(r.created_at),
+  };
+}
+
+/** Each agent once, in the order given. */
+function uniqueIds(ids: readonly string[] | undefined): string[] {
+  return [...new Set(ids ?? [])];
 }
 
 function toNote(r: Row): Note {

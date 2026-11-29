@@ -79,6 +79,8 @@ export function mountPalette(root: HTMLElement, store: HqStore): void {
       out.push({ label: agent.name, also: agent.role ?? agent.persona ?? "", agent, run: () => store.select(agent.id) });
     }
     out.push({ label: t("Activity"), run: () => store.setView("activity") });
+    out.push({ label: t("Skills"), run: () => store.setView("skills") });
+    out.push({ label: t("About you"), run: () => store.setView("you") });
     const chief = store.chief();
     if (chief) {
       out.push({

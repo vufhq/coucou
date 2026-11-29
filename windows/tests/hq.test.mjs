@@ -664,6 +664,19 @@ test("palette: matches every word, any case and accents; Ctrl+K and Cmd+K only",
   assert.ok(!isPaletteKey(key({ ctrlKey: true, shiftKey: true })));
 });
 
+test("library: who a skill is for, and where a skill or a fact came from", async () => {
+  const { originLine, skillScope } = await import("../src/hq/library-model.ts");
+  const agents = [{ id: ADA, name: "Ada" }, { id: LINUS, name: "Linus" }];
+  assert.equal(skillScope({ agentIds: [] }, agents), "For every agent");
+  // An agent that left keeps its id rather than vanishing from the list.
+  assert.equal(skillScope({ agentIds: [ADA, "gone"] }, agents), "For Ada, gone");
+  assert.equal(originLine({ source: "user", createdBy: null }, agents), "Written by you");
+  assert.equal(originLine({ source: "agent", createdBy: LINUS }, agents), "Saved by Linus");
+  assert.equal(originLine({ source: "agent", agentId: ADA, status: "proposed" }, agents), "Noticed by Ada");
+  assert.equal(originLine({ source: "agent", agentId: ADA, status: "kept" }, agents), "Kept from Ada");
+  assert.equal(originLine({ source: "user", agentId: null, status: "kept" }, agents), "Added by you");
+});
+
 test("side chat: everyone in order of appearance, and runs of the same author", async () => {
   const { participants, runs } = await import("../src/hq/sidechat.ts");
   const msg = (fromAgentId, toAgentId, text) => ({ fromAgentId, toAgentId, text, at: "", taskId: "t" });

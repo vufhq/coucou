@@ -25,6 +25,8 @@ export const EVENT_TYPES = [
   "goal.updated",
   "goal.checkin",
   "memory.updated",
+  "skills.updated",
+  "profile.updated",
   "agent.heartbeat",
   "agent.status_changed",
   "agent.updated",
@@ -69,6 +71,10 @@ export const EVENT_PAYLOADS = {
     .object({ goalId: z.string(), title: z.string(), summary: z.string(), achieved: z.boolean() })
     .strict(),
   "memory.updated": z.object({}).strict(),
+  /** The skill library changed; read it again from /api/skills. Sent under Tofu's id. */
+  "skills.updated": z.object({}).strict(),
+  /** What the agents know about the user changed (/api/profile). Sent under Tofu's id. */
+  "profile.updated": z.object({}).strict(),
   "agent.heartbeat": z.object({}).strict(),
   "agent.status_changed": z.object({ status: z.enum(["offline", "starting", "ready", "busy", "error"]) }).strict(),
   /** The user renamed or recoloured the agent; read it again from /api/agents. */
