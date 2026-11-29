@@ -39,6 +39,7 @@ function ctx(signal = new AbortController().signal): OpContext & { events: strin
   return {
     taskId: "t",
     jobId: "j",
+    agentId: "agent-01",
     dir: taskDir,
     home,
     deadlineMs: 60_000,

@@ -735,6 +735,21 @@ export class Store {
     return Number(row.n);
   }
 
+  /** Clicks and key presses this agent started today that it declared send something on a website. */
+  browserSubmitsToday(id: string, at = new Date()): number {
+    const [start, end] = localDayRange(at);
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM steps
+         JOIN tasks ON tasks.id = steps.task_id
+         WHERE tasks.agent_id = ? AND steps.op IN ('browser.click', 'browser.press') AND steps.job_id IS NOT NULL
+           AND json_extract(steps.args, '$.effect') = 'submit'
+           AND steps.created_at >= ? AND steps.created_at < ?`,
+      )
+      .get(id, start, end) as Row;
+    return Number(row.n);
+  }
+
   setAgentLimits(id: string, limits: AgentLimits): void {
     this.db
       .prepare("UPDATE agents SET tasks_per_day = ?, steps_per_day = ? WHERE id = ?")

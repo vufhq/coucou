@@ -177,6 +177,17 @@
    "ru": "Бантик",
    "id": "Pita"
   },
+  "Browses": {
+   "zh-Hans": "浏览",
+   "hi": "ब्राउज़ करता है",
+   "es": "Navega",
+   "ar": "يتصفّح",
+   "fr": "Navigue",
+   "bn": "ব্রাউজ করে",
+   "pt-BR": "Navega",
+   "ru": "Просматривает",
+   "id": "Menjelajah"
+  },
   "Bunny ears": {
    "zh-Hans": "兔耳朵",
    "hi": "खरगोश के कान",

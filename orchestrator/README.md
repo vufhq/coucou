@@ -340,12 +340,14 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
 | `ORCH_TASKS_PER_COMPUTER` | `2` | How many tasks one computer works on at once (its worker runs up to 4 operations at once) |
 | `ORCH_MAX_PARALLEL` | computers × `ORCH_TASKS_PER_COMPUTER` | How many tasks may be worked on at the same time, all computers together. The others wait their turn |
 | `ORCH_GITHUB_CLIENT_ID` | unset | Client ID of your own GitHub App (device flow on, expiring tokens, Contents read/write, no secret). Without it GitHub stays off |
-| `ORCH_RISKY_PER_DAY` | `10` | Pushes a level-3 agent makes a day before it asks again |
+| `ORCH_RISKY_PER_DAY` | `10` | Pushes, and website submissions (counted apart), a level-3 agent makes a day before it asks again |
 
 ## Safety model
 
-- **Operations** are an allowlist (`protocol/src/ops.ts`): navigate, extract
-  text and take a screenshot in the browser; write, list and read files in the
+- **Operations** are an allowlist (`protocol/src/ops.ts`): in the browser,
+  open a page, read it as a snapshot of its elements (refs `e1`, `e2`…) or as
+  text, click, fill a field, choose in a list, press a key, go back, download a
+  file and take a screenshot; write, list and read files in the
   task's folder; run bash command lines on the computer (`terminal.shell`, see
   The computer). The older `terminal.run` is retired: it started a program as
   the worker's own user, outside the shell's sandbox, so the model can no longer
@@ -355,6 +357,20 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
   checked against the PC and private networks; an answer that still comes from
   a private address closes the session; and `vufh-worker.service` denies the
   local network to the worker and its browser, whatever a name resolves to.
+- **Using a page:** a click or a key press declares its `effect`: `none`
+  (opens, expands, searches, filters), `submit` (sends, posts, saves, deletes,
+  books, signs up) or `payment` (spends money). The policy asks according to
+  it (below), and the worker refuses a step whose element plainly does more
+  than declared: words such as "Buy", "Pay", "Place order", "Commander" mean
+  `payment`; "Send", "Post", "Delete", "Save", "Envoyer"… or a form's send
+  button (a search form, or one marked `method="get"`, aside) mean at least `submit`, and a form sent from a
+  checkout or payment page is `payment`. A step names its element as the
+  snapshot showed it, and the worker acts only when the ref still names it.
+  Password and card fields are never filled and their values never read: the
+  model handles no credentials. Each agent's cookies and site storage are
+  saved in the worker's own folder (`/workspace/.vufh/browser`, mode 600),
+  which the agents' shell cannot enter, and its next task on that computer
+  starts from them.
 - **A remote computer** is reached by one SSH connection the backend opens
   (`server/src/tunnel.ts`), as that machine's `agent` user, which its SSH
   server lets do one thing: open the socket the worker calls the backend
@@ -375,9 +391,11 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
   | Level | Asks before |
   |---|---|
   | 1 Ask before everything | every step but reading files and pages |
-  | 2 Ask before risky steps | a site's first visit, a first clone, a push |
-  | 3 Act freely within budget | a push past `ORCH_RISKY_PER_DAY` today |
+  | 2 Ask before risky steps | a site's first visit, a click or key that sends something on a site, a first clone, a push |
+  | 3 Act freely within budget | a push, or a website submission, past `ORCH_RISKY_PER_DAY` of each today |
   | 4 Fully trusted | nothing below |
+
+  A click or key that spends money (`payment`) asks at every level.
 
 - **GitHub:** you sign in once in vufh (Settings → Tasks → GitHub: a code
   to enter on github.com, through your own GitHub App, which only sees the
@@ -393,7 +411,8 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
   copies the branch out with `git clone --bare --no-local` and pushes from that
   clean copy. Disconnecting forgets the tokens; revoke the app on github.com
   to cut it off there too.
-- **Needs your click at every level:** creating or retiring an agent. vufh
+- **Needs your click at every level:** creating or retiring an agent, and
+  spending money on a website. vufh
   never approves on its own; approving a site remembers it.
 - **Always refused:** the host machine, the LAN, cloud metadata, URLs with
   credentials, and paths or command arguments that leave the task folder.
@@ -472,8 +491,14 @@ npm run typecheck
   or beyond `ORCH_MAX_PARALLEL` in all, tasks queue.
 - At most 12 live character agents share the computers.
 - `/computer` is a Windows folder: slower than the VM's own disk for big
-  installs and builds. A task that moves to another computer loses its browser
-  session and any server it started.
+  installs and builds. A task that moves to another computer loses its open
+  tabs and any server it started, and an agent's saved browser session (its
+  sign-ins) is kept per computer.
+- The browser sees the page's main frame and open shadow roots, not the inside
+  of iframes (embedded payment forms included). Following a link to another
+  site does not ask, even at level 2: the first-visit question is for pages
+  the agent opens itself. The agent cannot sign in where a password is needed:
+  that comes with signing in yourself, in the agent's browser.
 - All agents share WSL's memory (half the PC's by default) and your plan's limits.
 - A remote computer works only while the PC and its backend are on. Its
   `/computer` is its own: `/computer/shared` and the files handed over with a

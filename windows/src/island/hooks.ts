@@ -68,6 +68,7 @@ const TOOL_LABELS: Record<string, string> = {
   Read: N_("Reads"),
   Write: N_("Writes"),
   WebFetch: N_("Fetches"),
+  Browser: N_("Browses"),
   LS: N_("Lists"),
 };
 

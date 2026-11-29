@@ -308,6 +308,8 @@ pub fn translate(event: &Value) -> Vec<(&'static str, Value)> {
 fn island_tool(op: &str) -> &'static str {
     match op {
         "browser.navigate" | "browser.extract_text" => "WebFetch",
+        "browser.snapshot" | "browser.click" | "browser.type" | "browser.select" | "browser.press" | "browser.back"
+        | "browser.download" => "Browser",
         "browser.screenshot" => "Screenshot",
         "fs.write_artifact" => "Write",
         "fs.read" => "Read",
@@ -1278,6 +1280,14 @@ mod tests {
         assert_eq!(approval_tool("team.propose"), t("Create team"));
         assert_eq!(approval_tool("team.retire"), t("Retire agent"));
         assert_eq!(approval_tool("terminal.run"), "terminal.run");
+    }
+
+    #[test]
+    fn using_a_page_reads_as_browsing_on_the_island() {
+        for op in ["browser.snapshot", "browser.click", "browser.type", "browser.select", "browser.press", "browser.back", "browser.download"] {
+            assert_eq!(island_tool(op), "Browser", "{op}");
+        }
+        assert_eq!(island_tool("browser.navigate"), "WebFetch");
     }
 
     #[test]

@@ -24,14 +24,27 @@ import {
 import { BackendError, type BackendClient } from "./client.ts";
 import type { Journal } from "./journal.ts";
 import { PathError, ensureTaskDir } from "./paths.ts";
-import { BrowserError, extractText, navigate, screenshot, type BrowserDriver } from "./ops/browser.ts";
+import {
+  BrowserError,
+  back,
+  click,
+  download,
+  extractText,
+  navigate,
+  press,
+  screenshot,
+  select,
+  snapshot,
+  type,
+  type BrowserDriver,
+} from "./ops/browser.ts";
 import { fetchFile, listFiles, readText, receiveFile, writeArtifact } from "./ops/fs.ts";
 import { GitError, gitClone, gitPush, type GitOptions } from "./ops/git.ts";
 import { agentHome, runShell, type ShellRunner } from "./ops/shell.ts";
 import { CommandError } from "./ops/terminal.ts";
 import { pruneTaskDirs } from "./retention.ts";
 
-export const WORKER_VERSION = "0.6.1";
+export const WORKER_VERSION = "0.7.0";
 /** How many jobs run at once. The backend sends a computer at most ORCH_TASKS_PER_COMPUTER tasks. */
 export const WORKER_SLOTS = 4;
 
@@ -41,6 +54,8 @@ const PRUNE_EVERY_MS = 6 * 60 * 60_000;
 export interface OpContext {
   taskId: string;
   jobId: string;
+  /** The agent the task belongs to (not the computer): its browser session is its own. */
+  agentId: string;
   /** The task's folder, real path. */
   dir: string;
   /** The agent's own folder on the computer, kept between tasks (`~` in a shell). */
@@ -248,12 +263,14 @@ export class Worker {
 
     try {
       const dir = await ensureTaskDir(this.o.computer, job.taskId);
-      const home = agentHome(this.o.computer, job.agentId ?? this.o.client.agentId);
+      const agentId = job.agentId ?? this.o.client.agentId;
+      const home = agentHome(this.o.computer, agentId);
       const upload = (bytes: Uint8Array) => this.o.client.upload(job.id, bytes);
       const download = () => this.o.client.download(job.id);
       const ctx: OpContext = {
         taskId: job.taskId,
         jobId: job.id,
+        agentId,
         dir,
         home,
         deadlineMs: job.deadlineMs,
@@ -302,6 +319,20 @@ export class Worker {
         return extractText(ctx, args as OpArgs<"browser.extract_text">, b);
       case "browser.screenshot":
         return screenshot(ctx, args as OpArgs<"browser.screenshot">, b);
+      case "browser.snapshot":
+        return snapshot(ctx, args as OpArgs<"browser.snapshot">, b);
+      case "browser.click":
+        return click(ctx, args as OpArgs<"browser.click">, b);
+      case "browser.type":
+        return type(ctx, args as OpArgs<"browser.type">, b);
+      case "browser.select":
+        return select(ctx, args as OpArgs<"browser.select">, b);
+      case "browser.press":
+        return press(ctx, args as OpArgs<"browser.press">, b);
+      case "browser.back":
+        return back(ctx, args as OpArgs<"browser.back">, b);
+      case "browser.download":
+        return download(ctx, args as OpArgs<"browser.download">, b);
       case "fs.write_artifact":
         return writeArtifact(ctx, args as OpArgs<"fs.write_artifact">);
       case "fs.list":
