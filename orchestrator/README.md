@@ -360,7 +360,9 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
 - **Using a page:** a click or a key press declares its `effect`: `none`
   (opens, expands, searches, filters), `submit` (sends, posts, saves, deletes,
   books, signs up) or `payment` (spends money). The policy asks according to
-  it (below), and the worker refuses a step whose element plainly does more
+  it (below), after sending back, before any card, a click whose very name
+  says it does more (a "Checkout" declared as `submit`: the card you then get
+  says it spends money). The worker refuses a step whose element plainly does more
   than declared: words such as "Buy", "Pay", "Place order", "Commander" mean
   `payment`; "Send", "Post", "Delete", "Save", "Envoyer"… or a form's send
   button (a search form, or one marked `method="get"`, aside) mean at least `submit`, and a form sent from a

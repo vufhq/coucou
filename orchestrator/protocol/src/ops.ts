@@ -65,6 +65,38 @@ export const ElementName = z.string().trim().min(1).max(120);
 export const BrowserEffect = z.enum(["none", "submit", "payment"]);
 export type BrowserEffect = z.infer<typeof BrowserEffect>;
 
+/**
+ * Words on a button or a link that spend money. A backstop shared by the
+ * policy (on the name the model gives) and the worker (on the element's own
+ * name too), not a list of every shop.
+ */
+export const PAYMENT_WORDS =
+  /\b(?:buy|purchase|pay|checkout|check out|place (?:my |your |the )?order|order now|complete (?:my |your |the )?(?:order|purchase)|confirm (?:and pay|(?:my |your |the )?(?:order|purchase|payment))|donate|acheter|payer|commander|paiement|comprar|pagar|kaufen|bezahlen)\b/i;
+
+/** Words that send, publish or change something someone else sees. */
+export const SUBMIT_WORDS =
+  /\b(?:send|submit|post|comment|publish|delete|remove|confirm|save|sign up|register|create (?:an |my |your )?account|reply|tweet|share|invite|transfer|subscribe|unsubscribe|book|reserve|envoyer|publier|supprimer|confirmer|valider|enregistrer|partager|s'inscrire|inscription|répondre|réserver|enviar|publicar|eliminar|borrar|guardar|senden|löschen|speichern)\b/i;
+
+const EFFECT_RANK: Record<BrowserEffect, number> = { none: 0, submit: 1, payment: 2 };
+
+/** The least a click on an element so named does, from its name alone. */
+export function effectOfName(name: string): BrowserEffect {
+  if (PAYMENT_WORDS.test(name)) return "payment";
+  return SUBMIT_WORDS.test(name) ? "submit" : "none";
+}
+
+/** Whether a declared effect covers what the step does. */
+export function effectCovers(declared: BrowserEffect, required: BrowserEffect): boolean {
+  return EFFECT_RANK[declared] >= EFFECT_RANK[required];
+}
+
+/** Why a step declared as less than it does is refused, worded the same by the policy and the worker. */
+export function effectRefusal(required: BrowserEffect, what: string): string {
+  return required === "payment"
+    ? `${what} looks like it spends money: propose it again with "effect": "payment" (it then waits for the user)`
+    : `${what} looks like it sends or changes something: propose it again with "effect": "submit"`;
+}
+
 /** The keys browser.press may press, by Playwright's names. */
 export const BROWSER_KEYS = [
   "Enter",
