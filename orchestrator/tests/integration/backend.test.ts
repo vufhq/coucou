@@ -262,18 +262,28 @@ describe("reliability", () => {
     expect(r.backend.store.task(task.id)?.waitingReason).toBeNull();
   }, 30_000);
 
-  it("never re-runs a write whose worker vanished: the task fails as worker_lost", async () => {
+  it("never re-runs a write its worker had started before restarting: the task fails as worker_lost", async () => {
     const { r } = await setup([act("fs.write_artifact", { path: "a.md", content: "x" })]);
-    workers[0]!.stop(); // No live worker; we play a dead one instead.
+    workers[0]!.stop(); // No live worker; we play one that restarts instead.
     workers = [];
     const task = await submit(r);
-    const claim = async () =>
-      fetch(`http://127.0.0.1:${r.workerPort}/worker/v1/jobs/claim`, {
+    const say = (path: string, body: unknown) =>
+      fetch(`http://127.0.0.1:${r.workerPort}${path}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${WORKER_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId: "agent-01" }),
-      }).then((res) => res.json() as Promise<{ job: { id: string } | null }>);
-    await waitFor(async () => (await claim()).job, 5_000, "a job to claim");
+        body: JSON.stringify(body),
+      });
+    const claim = async () =>
+      say("/worker/v1/jobs/claim", { agentId: "agent-01" }).then((res) => res.json() as Promise<{ job: { id: string } | null }>);
+    const job = await waitFor(async () => (await claim()).job, 5_000, "a job to claim");
+    // Back after a restart: its journal says the write had begun, not how far it got.
+    const hello = await say("/worker/v1/hello", {
+      agentId: "agent-01",
+      version: "test",
+      capabilities: [],
+      journal: [{ jobId: job.id, state: "started" }],
+    });
+    expect(hello.status).toBe(200);
     const events = await taskEnd(r, task.id);
     expect(events.at(-1)).toMatchObject({ type: "task.failed", payload: { reason: "worker_lost" } });
   });

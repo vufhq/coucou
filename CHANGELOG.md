@@ -52,6 +52,12 @@ vufh HQ: a team of AI agents on their own computers, run from Windows.
   failed its task as "the computer stopped responding" and left the worker
   stuck on it; results are now cut in the middle, by the worker and, for a
   computer not updated yet, by the backend
+- **Fixed** — a command an agent was running when its computer went out of
+  reach (the network dropped, the PC slept, the backend restarted) failed the
+  whole task after 15 seconds as "the agent's computer stopped responding",
+  though the command was still running there. The task now waits for its
+  computer and carries on when it is heard from again, and the time the PC
+  was asleep no longer counts against the task's time
 - **Computers that are not on your PC** — `provision.ps1 -Name agent-03
   -RemoteHost <address>` installs the worker on a rented Ubuntu 24.04 machine
   (x86 or ARM) over SSH; list it as `agent-03@<address>` in `ORCH_AGENTS`. The

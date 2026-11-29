@@ -252,6 +252,32 @@ export function startWorker(
   return { worker, done: worker.run() };
 }
 
+/**
+ * A worker's connection that the test can cut and restore: every call fails
+ * while it is down, as it does for a worker whose network dropped. The backend
+ * hears nothing meanwhile; the worker and what it runs carry on.
+ */
+export function cuttable(client: BackendClient): { client: BackendClient; cut(): void; restore(): void } {
+  let down = false;
+  const proxy = new Proxy(client, {
+    get(target, prop) {
+      const value: unknown = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) =>
+        down ? Promise.reject(new Error("network is down")) : (value as (...a: unknown[]) => unknown).apply(target, args);
+    },
+  });
+  return {
+    client: proxy,
+    cut: () => {
+      down = true;
+    },
+    restore: () => {
+      down = false;
+    },
+  };
+}
+
 /** Reads the event stream until `until` says stop. `after` is the Last-Event-ID to resume from. */
 export async function readEvents(
   apiPort: number,
