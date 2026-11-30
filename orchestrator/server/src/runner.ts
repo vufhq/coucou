@@ -48,6 +48,8 @@ export interface RunnerOptions {
   pollMs?: number;
   /** A failed model answer is shown to it and asked again this many times. */
   modelRetries?: number;
+  /** Where the runner writes what a person may need to explain a failure later (the backend's log). */
+  log?: (line: string) => void;
   /** How many agents may work at once, all together. */
   maxParallel?: number;
   /** How many tasks one computer works on at once. */
@@ -245,6 +247,7 @@ export class Runner {
       modelTimeoutMs: 180_000,
       pollMs: 1_000,
       modelRetries: 2,
+      log: (_line: string) => {},
       transientRetryDelaysMs: [5_000, 20_000],
       maxParallel: Number.POSITIVE_INFINITY,
       tasksPerComputer: 2,
@@ -1318,6 +1321,8 @@ ${fenceText(agent.persona ?? "(none)")}
   private async askModel(task: Task, extra = ""): Promise<ModelAnswer | "retry" | null> {
     let feedback = "";
     let transient = 0;
+    /** Why the last answer was refused, and which model gave it: for the log and the failure. */
+    let refusal = "";
     for (let attempt = 0; attempt <= this.options.modelRetries; attempt++) {
       const controller = new AbortController();
       this.modelCalls.set(task.id, controller);
@@ -1341,11 +1346,13 @@ ${fenceText(agent.persona ?? "(none)")}
           }
           return { decision: parsed.decision, profileId: out.profileId };
         }
+        refusal = this.refused(task, out.profileId, parsed.error, out.text);
         feedback = `\n\nYour previous answer was refused: ${parsed.error}. Answer again with one valid JSON object.`;
       } catch (err) {
         if (!(err instanceof ModelError)) throw err;
         if (err.code === "cancelled") return "retry";
         if (err.code === "malformed_output") {
+          refusal = this.refused(task, err.profileId ?? task.modelProfileId, err.message, "");
           feedback = `\n\nYour previous answer was refused: ${err.message}. Answer again with one valid JSON object.`;
           continue;
         }
@@ -1364,8 +1371,19 @@ ${fenceText(agent.persona ?? "(none)")}
         this.modelCalls.delete(task.id);
       }
     }
-    this.fail(task, "model_error", "the model kept answering in a form the backend cannot use");
+    this.fail(task, "model_error", `the model kept answering in a form the backend cannot use (last: ${refusal})`);
     return null;
+  }
+
+  /**
+   * An answer the backend could not use: written to the backend's log with
+   * the start of what the model said (redacted), so a failed task can be
+   * explained afterwards. Returns the reason, with the model that gave it.
+   */
+  private refused(task: Task, profileId: string, error: string, text: string): string {
+    const said = redactText(text.replace(/\s+/g, " ").trim()).slice(0, 300);
+    this.options.log(`task ${task.id} (${task.agentId}): ${profileId}'s answer refused: ${error}${said ? `; it said: ${said}` : ""}`);
+    return `${profileId}: ${error}`;
   }
 
   /** The task and everything that happened so far. Recent outcomes in full, older ones short. */

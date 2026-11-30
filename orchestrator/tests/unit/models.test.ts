@@ -67,6 +67,19 @@ describe("CLI results", () => {
     );
   });
 
+  it("takes a limit notice printed in place of an answer for a limit, not a bad answer", () => {
+    // Not flagged as an error: without this, three of them in a row failed a task in seconds.
+    const notice = JSON.stringify({ type: "result", is_error: false, result: "You've hit your usage limit.\nTry again later." });
+    expect(() => parseCliResult(notice)).toThrow(
+      expect.objectContaining({ code: "rate_limited", message: "You've hit your usage limit. Try again later." }),
+    );
+    expect(() => parseCliResult("Error: model overloaded, please retry\n")).toThrow(expect.objectContaining({ code: "rate_limited" }));
+    // Plain words without an answer stay a bad answer; an answer that mentions a limit stays an answer.
+    expect(() => parseCliResult("something went wrong\n")).toThrow(expect.objectContaining({ code: "malformed_output" }));
+    const answer = { kind: "done", summary: "The API has a rate limit of 10 requests a second." };
+    expect(parseCliResult(JSON.stringify({ type: "result", result: JSON.stringify(answer) })).json).toEqual(answer);
+  });
+
   it("does not mistake a code block inside the answer for a fence around it", () => {
     // Cursor's real answer that failed a task: a report whose content has a ```bash block.
     const answer = JSON.stringify({
@@ -179,9 +192,16 @@ describe("model router", () => {
       const b = new ScriptedModel([{ kind: "done", summary: "b" }]);
       router.register(profile("a"), new ScriptedModel([new ModelError(code, code)]), ["b"]);
       router.register(profile("b"), b);
-      await expect(router.generate("a", input)).rejects.toMatchObject({ code });
+      await expect(router.generate("a", input)).rejects.toMatchObject({ code, profileId: "a" });
       expect(b.calls).toHaveLength(0);
     }
+  });
+
+  it("says which profile failed, the fallback's own when it was the one", async () => {
+    const router = new ModelRouter();
+    router.register(profile("a"), new ScriptedModel([new ModelError("rate_limited", "limit")]), ["b"]);
+    router.register(profile("b"), new ScriptedModel([new ModelError("malformed_output", "no JSON object in the answer")]));
+    await expect(router.generate("a", input)).rejects.toMatchObject({ code: "malformed_output", profileId: "b" });
   });
 
   it("lists each profile with its fallbacks", () => {

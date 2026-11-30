@@ -42,6 +42,8 @@ export type ModelErrorCode = "rate_limited" | "unavailable" | "malformed_output"
 
 export class ModelError extends Error {
   readonly code: ModelErrorCode;
+  /** The model profile that failed, set by the router: a fallback may be the one that did. */
+  profileId?: string;
 
   constructor(code: ModelErrorCode, message: string) {
     super(message);

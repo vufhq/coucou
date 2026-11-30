@@ -29,8 +29,16 @@ export type Decision =
 export type ParsedDecision = { ok: true; decision: Decision } | { ok: false; error: string };
 
 export function parseDecision(value: unknown): ParsedDecision {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "the answer is not a JSON object" };
   const raw = RawDecision.safeParse(value);
-  if (!raw.success) return { ok: false, error: "the answer is not a decision object" };
+  if (!raw.success) {
+    // Say which field is wrong, so the model can fix that one (a note or a summary too long…).
+    const issues = raw.error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join(".") || "answer"}: ${issue.message}`)
+      .join("; ");
+    return { ok: false, error: `the answer is not a decision object (${issues})` };
+  }
   const d = raw.data;
   if (d.kind === "done") {
     if (!d.summary?.trim()) return { ok: false, error: "done needs a summary" };
