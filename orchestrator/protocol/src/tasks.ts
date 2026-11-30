@@ -298,6 +298,8 @@ export const AgentIdentity = z
     order: z.number().int().min(0).optional(),
     computerId: AgentId.optional(),
     persona: AgentPersona.nullable().optional(),
+    /** The model the agent thinks with: one of /api/models. */
+    modelProfileId: z.string().min(1).max(64).optional(),
   })
   .strict();
 export type AgentIdentity = z.infer<typeof AgentIdentity>;

@@ -111,6 +111,8 @@ export interface OrchAgent {
   computerId: string;
   createdBy: "system" | "user" | "chief";
   persona: string | null;
+  /** The model it thinks with, one of `models()`. */
+  modelProfileId?: string;
 }
 
 export type OrchOutfit =
@@ -301,7 +303,7 @@ export const OrchestratorBridge = {
   /** Changes an agent; null puts the default back, a missing field is left alone. */
   updateAgent: (agentId: string, identity: Partial<Pick<
     OrchAgent,
-    "name" | "color" | "role" | "outfit" | "teamId" | "order" | "computerId" | "persona"
+    "name" | "color" | "role" | "outfit" | "teamId" | "order" | "computerId" | "persona" | "modelProfileId"
   >>) =>
     callOrThrow<{ agent: OrchAgent }>("orchestrator_update_agent", { agentId, identity }),
   createAgent: (identity: Pick<OrchAgent, "name"> & Partial<Pick<
@@ -376,6 +378,10 @@ export function modelLabel(profileId: string): string {
       return "Claude";
     case "cursor-cli":
       return "Cursor";
+    case "codex-cli":
+      return "ChatGPT";
+    case "openai":
+      return "OpenAI API";
     default:
       return profileId;
   }

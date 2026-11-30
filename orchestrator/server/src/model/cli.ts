@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { ModelError, extractJson, type ModelOutput } from "./adapter.ts";
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
-const LIMIT_WORDS = /rate limit|usage limit|limit reached|too many requests|overloaded|quota|\b429\b/i;
+export const LIMIT_WORDS = /rate limit|usage limit|limit reached|too many requests|overloaded|quota|\b429\b/i;
 
 export interface CliRun {
   command: string;

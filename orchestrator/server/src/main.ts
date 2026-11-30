@@ -6,9 +6,13 @@ import { createBackend } from "./app.ts";
 import { adoptLegacyDataDir, loadConfig, wslHostAddress } from "./config.ts";
 import { Github, keyringSlot } from "./github.ts";
 import { ClaudeCliAdapter } from "./model/claude-cli.ts";
+import { CodexCliAdapter, CODEX_CLI_PROFILE } from "./model/codex-cli.ts";
 import { CursorCliAdapter } from "./model/cursor-cli.ts";
 import { OpenAICompatibleAdapter } from "./model/openai-compatible.ts";
+import { OPENAI_KEY, OPENAI_PROFILE, OpenAIAdapter } from "./model/openai.ts";
 import { CLAUDE_CLI_PROFILE, CURSOR_CLI_PROFILE, ModelRouter } from "./model/router.ts";
+import { keyringEntry } from "./keyring.ts";
+import { addSecret } from "./redact.ts";
 import { loadTokens } from "./tokens.ts";
 import { isRemoteVm, keepTunnel, type Tunnel } from "./tunnel.ts";
 import { keepWslAlive, wslRunning, type VmProbe } from "./vm.ts";
@@ -40,22 +44,55 @@ const tokens = await loadTokens(config.agents.map((a) => a.id));
 // it is rate-limited or unavailable (ORCH_MODEL_FALLBACK=0 turns that off).
 const cursorInstall = process.env.ORCH_CURSOR_DIR ?? join(process.env.LOCALAPPDATA ?? "", "cursor-agent");
 const hasCursor = CursorCliAdapter.available(cursorInstall);
-// Codex (codex-cli.ts) is not registered yet: its read-only sandbox still lets
-// the model run commands that read files, provider credentials included. It is
-// wired in once it is locked down and passes the same canary probe as Cursor.
+// ChatGPT through the Codex CLI (`npm install -g @openai/codex`), locked down
+// in codex-cli.ts and checked at every start: offered only when the tools it
+// would give the model are the known, harmless ones.
+const codexInstall = process.env.ORCH_CODEX_DIR ?? join(process.env.APPDATA ?? "", "npm", "node_modules", "@openai", "codex");
+let codex: CodexCliAdapter | null = null;
+if (CodexCliAdapter.available(codexInstall)) {
+  try {
+    const candidate = new CodexCliAdapter({
+      installDir: codexInstall,
+      model: process.env.ORCH_CODEX_MODEL,
+      stateDir: process.env.ORCH_CODEX_STATE_DIR ?? join(config.dataDir, "codex"),
+    });
+    const unknown = await candidate.unknownTools();
+    if (unknown.length > 0) {
+      console.error(`orchestrator: Codex is not used: it would give the model tools vufh has not reviewed (${unknown.join(", ")})`);
+    } else if (!(await candidate.signedIn())) {
+      console.log(`orchestrator: Codex is installed but not signed in for vufh; to use your ChatGPT plan, run in PowerShell: ${candidate.loginCommand()}`);
+    } else {
+      codex = candidate;
+    }
+  } catch (err) {
+    console.error(`orchestrator: Codex is not used: its tools could not be checked (${err instanceof Error ? err.message : String(err)})`);
+  }
+}
 const localEndpoint = loopbackUrl(process.env.ORCH_LOCAL_URL);
 const fallback = process.env.ORCH_MODEL_FALLBACK !== "0";
 
-const models = new ModelRouter();
+const models = new ModelRouter((line) => console.log(`orchestrator: ${line}`));
 const fallbackIds = (ids: string[]) => (fallback ? ids : []);
 models.register(
   { ...CLAUDE_CLI_PROFILE, model: process.env.ORCH_CLAUDE_MODEL ?? "default" },
   new ClaudeCliAdapter({ model: process.env.ORCH_CLAUDE_MODEL, workDir: join(config.dataDir, "model-sandbox") }),
   fallbackIds([
     ...(hasCursor ? [CURSOR_CLI_PROFILE.id] : []),
+    ...(codex ? [CODEX_CLI_PROFILE.id] : []),
     ...(localEndpoint ? ["local"] : []),
   ]),
 );
+if (codex) {
+  models.register(
+    { ...CODEX_CLI_PROFILE, model: process.env.ORCH_CODEX_MODEL ?? "default" },
+    codex,
+    fallbackIds([
+      CLAUDE_CLI_PROFILE.id,
+      ...(hasCursor ? [CURSOR_CLI_PROFILE.id] : []),
+      ...(localEndpoint ? ["local"] : []),
+    ]),
+  );
+}
 if (hasCursor) {
   models.register(
     { ...CURSOR_CLI_PROFILE, model: process.env.ORCH_CURSOR_MODEL ?? "default" },
@@ -66,6 +103,7 @@ if (hasCursor) {
     }),
     fallbackIds([
       CLAUDE_CLI_PROFILE.id,
+      ...(codex ? [CODEX_CLI_PROFILE.id] : []),
       ...(localEndpoint ? ["local"] : []),
     ]),
   );
@@ -79,10 +117,37 @@ if (localEndpoint) {
     }),
   );
 }
+// OpenAI, when the user saved a key for it in vufh. Like Claude, an agent set
+// to it moves on to the subscriptions above when it is limited or down; they
+// never move on to OpenAI, whose calls are paid for by the request.
+const openaiKey = await keyringEntry(OPENAI_KEY);
+const readOpenaiKey = (): string | null => {
+  try {
+    const key = openaiKey.read();
+    if (key) addSecret(key);
+    return key;
+  } catch {
+    return null;
+  }
+};
+if (readOpenaiKey()) {
+  const model = process.env.ORCH_OPENAI_MODEL ?? OPENAI_PROFILE.model;
+  models.register(
+    { ...OPENAI_PROFILE, model },
+    new OpenAIAdapter({ model, apiKey: readOpenaiKey }),
+    fallbackIds([
+      CLAUDE_CLI_PROFILE.id,
+      ...(hasCursor ? [CURSOR_CLI_PROFILE.id] : []),
+      ...(codex ? [CODEX_CLI_PROFILE.id] : []),
+      ...(localEndpoint ? ["local"] : []),
+    ]),
+  );
+}
 if (!models.has(config.defaultModelProfile)) {
   console.error(`orchestrator: model profile ${config.defaultModelProfile} is not available; have ${models.list().map((p) => p.id).join(", ")}`);
   process.exit(1);
 }
+models.setDefault(config.defaultModelProfile);
 
 // The user's GitHub sign-in lives in Credential Manager, beside the tokens.
 const github = new Github({ clientId: config.githubClientId, slot: await keyringSlot() });

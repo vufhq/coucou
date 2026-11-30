@@ -4,6 +4,25 @@
 
 vufh HQ: a team of AI agents on their own computers, run from Windows.
 
+- **ChatGPT and OpenAI** — an agent can think with OpenAI's models, like it
+  does with Claude, chosen under Model in its settings in HQ (Claude and
+  Cursor too: each agent's model can now be picked there). **ChatGPT** runs
+  on your ChatGPT plan through the Codex CLI, with no key: install it
+  (`npm install -g @openai/codex`), sign it in once for vufh
+  (`$env:CODEX_HOME="$env:LOCALAPPDATA\VufhOrchestrator\codex\home"; codex login`)
+  and restart the backend. Codex comes with tools of its own (a shell, a
+  browser, control of the computer, apps, web search, helper agents): every
+  one is switched off, in a private home where none of your own Codex setup
+  loads, and at every start the backend checks that nothing but the reviewed
+  ones is left; a Codex update that brings a new tool turns ChatGPT off until
+  it is reviewed, and a run in which the model reaches for a tool is stopped.
+  **OpenAI API** uses the OpenAI key saved in vufh's settings (the one the
+  island's chat uses), paid by the request; it asks `gpt-6.2-sol`
+  (`ORCH_OPENAI_MODEL` picks another), and OpenAI is asked not to store the
+  answers. Either way the model only gives the next step and never sees a key
+  or a sign-in, and every step goes through your rules and approvals. When one
+  is limited, out of credit or down, the task carries on with Claude, and the
+  backend's log says why; nothing ever moves on to the OpenAI API
 - **Fixed** — a task could fail within seconds as "the model kept answering in
   a form the backend cannot use" when a model's CLI printed a notice (a usage
   limit, an overloaded service) instead of an answer, without flagging it as

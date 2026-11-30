@@ -2,7 +2,8 @@
 // - "agent": the shared computer (who uses it, who waits), the agent's goals
 //   (Run now, pause, + New goal), its memory notes and the files its tasks made.
 // - "settings": who the agent is (name, role, instructions, team, colour,
-//   outfit), each saved as soon as it changes, then Pause / Resume and Retire.
+//   outfit, the model it thinks with), each saved as soon as it changes, then
+//   Pause / Resume and Retire.
 // Goals and memory are fetched when the panel opens or the agent changes, and
 // again on the backend's goal.updated / memory.updated events while it shows.
 
@@ -10,6 +11,7 @@ import { onEvent } from "../core/bridge";
 import {
   OrchestratorBridge,
   agentLine,
+  modelLabel,
   newTaskKey,
   computerPlace,
   taskComputerId,
@@ -94,6 +96,8 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
   // The settings panel: rebuilt when the agent changes, unless the user is typing in it.
   let settingsSig = "";
   let redrawOnBlur = false;
+  // The models the backend has (Claude, Cursor, OpenAI…), asked each time the settings open.
+  let modelIds: string[] = [];
 
   const shownAgent = (): OrchAgent | undefined => {
     const snap = store.snapshot();
@@ -133,6 +137,7 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
         void fetchAgentData(agent.id);
       } else {
         settingsSig = "";
+        void fetchModels();
       }
     } else {
       // Same panel: the agent's name may have changed.
@@ -572,6 +577,16 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
     if (builtPanel === "agent") drawGoals();
   }
 
+  async function fetchModels() {
+    try {
+      const res = await OrchestratorBridge.models();
+      modelIds = res.profiles.map((p) => p.id);
+    } catch {
+      modelIds = [];
+    }
+    if (builtPanel === "settings") render();
+  }
+
   async function fetchMemory(agentId: string) {
     try {
       const res = await OrchestratorBridge.memory(agentId);
@@ -612,6 +627,7 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
       avatarSignature(agent, 56, { working: store.working(agent.id), star: agent.kind === "chief" }),
       agent.name, agent.role, agent.persona, agent.teamId, agent.paused, agent.status, agent.problems, agent.ruleLevel, agent.githubAllowed,
       snap.teams.map((x) => [x.id, x.name, x.order]),
+      agent.modelProfileId, modelIds,
     ]);
     if (sig === settingsSig) return;
     // Don't pull the field out from under the user: redraw once they leave it.
@@ -679,6 +695,15 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
       (o) => change({ outfit: o === "default" ? null : (o as OrchOutfit) }),
     );
 
+    // Shown once there is a choice. A model that is gone (its key was removed) stays named.
+    const current = agent.modelProfileId;
+    const modelChoices = current && !modelIds.includes(current) ? [current, ...modelIds] : modelIds;
+    const model = current && modelChoices.length > 1 ? select(
+      modelChoices.map((id) => [id, modelLabel(id)] as [string, string]),
+      current,
+      (id) => change({ modelProfileId: id }),
+    ) : null;
+
     // Absent from an older backend: no row, rather than one that can't save.
     const rules = agent.ruleLevel === undefined ? null : select(
       [
@@ -741,6 +766,7 @@ export function mountPanel(root: HTMLElement, store: HqStore): void {
       field(t("Team"), teamControl(agent, change, fail)),
       field(t("Colour"), colors(agent, (hex) => change({ color: hex }))),
       field(t("Outfit"), outfit),
+      model && field(t("Model"), model),
       rules && field(t("Rules"), rules),
       github && field(t("GitHub"), github),
       h("div", { class: "hq-pnl-actions split" }, pause, retire),

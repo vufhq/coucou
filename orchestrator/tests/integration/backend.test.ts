@@ -44,12 +44,13 @@ async function setup(
   script: ConstructorParameters<typeof ScriptedModel>[0],
   ports?: { api: number; worker: number },
   options: Parameters<typeof startBackend>[4] = {},
+  extraModels: Parameters<typeof startBackend>[3] = {},
 ) {
   const dataDir = await tempDir("orch-data-");
   const workspace = await tempDir("orch-ws-");
   dirs.push(dataDir, workspace);
   const model = new ScriptedModel(script);
-  const r = await startBackend(dataDir, model, ports, {}, options);
+  const r = await startBackend(dataDir, model, ports, extraModels, options);
   running.push(r);
   const browser = new FakeBrowser();
   browser.site.set(DOCS, { title: "Install guide", text: "Install with: pip install example\nRequires Python 3.10+." });
@@ -545,6 +546,22 @@ describe("agents", () => {
       expect((await patch(bad)).status).toBe(400);
     }
     expect((await patch({ name: "X" }, "agent-99")).status).toBe(404);
+  });
+
+  it("lets the user pick the model an agent thinks with", async () => {
+    const other = new ScriptedModel([done("Hello from the other model.")]);
+    const { r, model } = await setup([], undefined, {}, { other });
+    const patch = (body: unknown) => r.api<any>("/api/agents/agent-01", { method: "PATCH", body });
+    expect((await patch({ modelProfileId: "missing" })).status).toBe(400);
+    expect((await patch({ modelProfileId: "other" })).body.agent).toMatchObject({ modelProfileId: "other" });
+    expect((await r.api<any>("/api/models")).body.default).toBe("other");
+
+    const task = await submit(r, "Say hello");
+    const events = await taskEnd(r, task.id);
+    expect(events.at(-1)).toMatchObject({ type: "task.completed" });
+    expect(events.find((e) => e.type === "task.started")?.payload).toMatchObject({ modelProfileId: "other" });
+    expect(other.calls).toHaveLength(1);
+    expect(model.calls).toHaveLength(0);
   });
 
   it("hands the worker the retention period", async () => {

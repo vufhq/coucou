@@ -722,6 +722,7 @@ export class Store {
       order?: number;
       computerId?: string;
       persona?: string | null;
+      modelProfileId?: string;
     },
   ): void {
     if (identity.name !== undefined) this.db.prepare("UPDATE agents SET custom_name = ? WHERE id = ?").run(identity.name, id);
@@ -732,6 +733,9 @@ export class Store {
     if (identity.outfit !== undefined) this.db.prepare("UPDATE agents SET outfit = ? WHERE id = ?").run(identity.outfit, id);
     if (identity.teamId !== undefined) this.db.prepare("UPDATE agents SET team_id = ? WHERE id = ?").run(identity.teamId, id);
     if (identity.order !== undefined) this.db.prepare("UPDATE agents SET sort_order = ? WHERE id = ?").run(identity.order, id);
+    if (identity.modelProfileId !== undefined) {
+      this.db.prepare("UPDATE agents SET model_profile_id = ? WHERE id = ?").run(identity.modelProfileId, id);
+    }
     if (identity.computerId !== undefined) {
       const computer = this.computer(identity.computerId);
       this.db

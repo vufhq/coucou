@@ -320,13 +320,16 @@ Changes send `skills.updated` and `profile.updated` (under Tofu's id).
 
 ## Models
 
-Each task runs on one model profile, picked on the Tasks page (or `modelProfileId` in `POST /api/tasks`).
-`GET /api/models` lists what this machine has.
+Each agent thinks with one model profile, picked in its settings in vufh HQ (`modelProfileId` in
+`PATCH /api/agents/:id`); a goal on the Tasks page or a task (`modelProfileId` in `POST /api/tasks`) can name
+another. `GET /api/models` lists what this machine has.
 
 | Profile | Runs | Locked down by |
 |---|---|---|
 | `claude-cli` | Claude Code CLI, your Claude subscription | `--tools ""` (every tool off), `--restricted`, no MCP, no saved session, an empty folder, answer forced into the decision schema |
 | `cursor-cli` | Cursor CLI (`%LOCALAPPDATA%\cursor-agent`), your Cursor subscription | a private home (none of your Cursor or Claude hooks, MCP servers or settings), a `cli-config.json` there denying `Shell`, `Read`, `Write`, `WebFetch` and `Mcp`, read-only ask mode, no `--force`, an empty folder |
+| `codex-cli` | Codex CLI (`npm install -g @openai/codex`), your ChatGPT subscription, signed in once for vufh in its private home (see below) | a private home (`CODEX_HOME`, `HOME`, `USERPROFILE`: none of your Codex config, skills, hooks, rules, MCP servers or plugins), every feature that gives a tool switched off there and on the command line (shell, command runner, browser, computer use, images, apps, plugins, web search, helper agents…), the read-only sandbox, no approvals, `--ignore-rules`, `--ephemeral`, an empty folder; checked at every start, and a run that reaches for a tool is stopped |
+| `openai` | OpenAI's Responses API, with the OpenAI key saved in vufh's settings (Credential Manager, `openai-api-key`); there when a key is saved at startup | no tools; the key stays in the backend; `store: false`; answer asked in the decision schema |
 | `local` | An OpenAI-compatible `/v1` server on this machine (`ORCH_LOCAL_URL`, loopback only) | no tools; only the JSON decision is sent to the server |
 
 Cursor's CLI has no switch that turns its tools off, and its sandbox is macOS/Linux only, so its locks were
@@ -334,7 +337,28 @@ checked on Windows against a canary file: reading it (outside and inside the fol
 fetching a page and calling a Gmail MCP tool were all refused, and the canary never appeared.
 
 When a model is rate-limited or unavailable, the task carries on with the other one (`ORCH_MODEL_FALLBACK=0`
-turns that off). A bad answer, a timeout or a cancellation never switches models.
+turns that off), and the backend's log says why. A bad answer, a timeout or a cancellation never switches
+models. `openai` moves on to Claude, then Cursor, ChatGPT and `local`, when it is limited, out of credit, refuses the
+key or is down; the subscriptions never move on to `openai`, whose calls are paid by the request. An agent
+whose model is gone (its key was removed) uses `ORCH_MODEL_PROFILE`.
+
+Codex, unlike the two others, is an agent with many tools of its own, and each Codex version may bring
+more. At every start the backend asks Codex (`codex debug prompt-input`, which runs no model) which tools
+it would give the model with the lock on, and offers ChatGPT only when nothing but the reviewed ones is left
+(`KNOWN_TOOLS` in `server/src/model/codex-cli.ts`): a JavaScript runner with no file system and no network,
+a patch tool the read-only sandbox refuses, MCP resource listing with no MCP server, and helper agents, which
+stop the run as soon as one is started. A Codex update that brings a new tool turns ChatGPT off, with the tool named in the backend's
+log, until it is reviewed. A run in which the model reaches for any tool anyway (a command, a file change, an
+MCP call, a web search, a helper agent) is stopped there and the answer refused.
+
+To use your ChatGPT plan, install Codex and sign in once for vufh, in PowerShell:
+
+```
+npm install -g @openai/codex
+$env:CODEX_HOME="$env:LOCALAPPDATA\VufhOrchestrator\codex\home"; codex login
+```
+
+then restart the backend. Its log says when Codex is installed but not signed in.
 
 Cursor syncs the plugins installed on your Cursor account into its private home: about 4 GB on this machine,
 downloaded once. Point `ORCH_CURSOR_STATE_DIR` at a drive with room.
@@ -352,6 +376,10 @@ Settings go in the environment or in a `.env` file next to `package.json` (git-i
 | `ORCH_MODEL_FALLBACK` | on | `0`: never switch models after a rate limit |
 | `ORCH_CLAUDE_MODEL` | Claude Code's default | e.g. `sonnet`, `opus` |
 | `ORCH_CURSOR_MODEL` | Cursor's default | e.g. `gpt-5.3-codex`, `sonnet-4.5` |
+| `ORCH_CODEX_DIR` | `%APPDATA%\npm\node_modules\@openai\codex` | Where the Codex CLI is installed |
+| `ORCH_CODEX_MODEL` | Codex's default | e.g. `gpt-6.2-astra` |
+| `ORCH_CODEX_STATE_DIR` | `<data dir>\codex` | Codex's private home (with vufh's ChatGPT sign-in) and empty folder |
+| `ORCH_OPENAI_MODEL` | `gpt-6.2-sol` | The OpenAI model `openai` asks, e.g. `gpt-6.2-astra` |
 | `ORCH_CURSOR_DIR` | `%LOCALAPPDATA%\cursor-agent` | Where the Cursor CLI is installed |
 | `ORCH_CURSOR_STATE_DIR` | `<data dir>\cursor` | Cursor's private home and empty folder (several GB) |
 | `ORCH_LOCAL_URL` | unset | Base URL of an OpenAI-compatible server on this machine (loopback only), e.g. `http://127.0.0.1:11434/v1` |
@@ -544,10 +572,9 @@ npm run typecheck
   from the + menu works on Windows only (drop them on Linux).
 - After you approve a site, redirects to another site are followed without asking.
   The host and the LAN stay blocked.
-- Models: Claude Code, Cursor, and an optional OpenAI-compatible server on this
-  machine. ChatGPT through the Codex CLI (`server/src/model/codex-cli.ts`) is not
-  enabled: Codex's read-only sandbox still lets the model run commands that read
-  files, credentials included, so it waits until it is locked down and passes the
-  canary probe Cursor passed.
+- Models: Claude Code, Cursor, ChatGPT through the Codex CLI, OpenAI with an
+  API key, and an optional OpenAI-compatible server on this machine. Codex's
+  reviewed tools are those of Codex 0.172: a newer Codex with a new tool is not
+  used until `KNOWN_TOOLS` is reviewed.
 - Cursor's account plugins load in its private home: their tools are denied,
   but their skill text reaches the model's context.

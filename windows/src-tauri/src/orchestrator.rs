@@ -792,7 +792,7 @@ fn selected_fields(raw: &Value, fields: &[&str]) -> Value {
 pub async fn orchestrator_update_agent(app: AppHandle, agent_id: String, identity: Value) -> Result<Value, String> {
     let body = selected_fields(
         &identity,
-        &["name", "color", "role", "outfit", "teamId", "order", "computerId", "persona"],
+        &["name", "color", "role", "outfit", "teamId", "order", "computerId", "persona", "modelProfileId"],
     );
     api(&app, Method::PATCH, &format!("/api/agents/{}", segment(&agent_id)?), Some(body)).await
 }

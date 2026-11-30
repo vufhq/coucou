@@ -292,6 +292,9 @@ export function buildApi(deps: ApiDeps): FastifyInstance {
     if (body.data.computerId && !store.isConfiguredComputer(body.data.computerId)) {
       return bad(reply, `unknown computer ${body.data.computerId}`);
     }
+    if (body.data.modelProfileId && !deps.models.has(body.data.modelProfileId)) {
+      return bad(reply, `unknown model profile ${body.data.modelProfileId}`);
+    }
     store.setAgentIdentity(req.params.id, body.data);
     events.emit("agent.updated", req.params.id, null, {});
     return { agent: store.agent(req.params.id) };
