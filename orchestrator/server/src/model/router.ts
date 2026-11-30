@@ -38,6 +38,7 @@ export class ModelRouter {
         return { ...(await routed.adapter.generate(input)), profileId: id };
       } catch (err) {
         last = err;
+        if (err instanceof ModelError) err.profileId ??= id;
         if (!(err instanceof ModelError) || !FALLS_THROUGH.has(err.code)) throw err;
       }
     }

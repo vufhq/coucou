@@ -78,6 +78,7 @@ export function createBackend(
     uploads,
     github,
     riskyPerDay: config.riskyPerDay,
+    log: (line) => console.log(`orchestrator: ${line}`),
   });
   const scheduler = new GoalScheduler(store, events, runner, opts.schedulerPollMs);
   const api = buildApi({ store, events, runner, signals, downloads, uploads, models, github, token: tokens.api, vmProbe: opts.vmProbe ?? wslRunning });

@@ -4,6 +4,15 @@
 
 vufh HQ: a team of AI agents on their own computers, run from Windows.
 
+- **Fixed** — a task could fail within seconds as "the model kept answering in
+  a form the backend cannot use" when a model's CLI printed a notice (a usage
+  limit, an overloaded service) instead of an answer, without flagging it as
+  an error: the three retries for a badly formed answer went by at once. Such
+  a notice now counts as a limit: the next model is tried, or the task fails
+  with the notice's own words. When an answer is refused, the model is told
+  which field is wrong (a note or a summary too long…), every refused answer
+  goes to the backend's log, and a task that still fails says which model
+  gave the last answer and why it was refused
 - **Skills** — HQ's sidebar has a Skills page: ways of working, each with a
   name, when to use it and how, for every agent or the ones you pick. An agent
   sees its skills by name in every task and reads the one that fits before it

@@ -121,7 +121,11 @@ export function parseCliResult(stdout: string): ModelOutput {
       // Not a JSON line.
     }
   }
-  if (!result) throw new ModelError("malformed_output", "the CLI did not return JSON");
+  if (!result) {
+    const said = oneLine(stdout);
+    if (LIMIT_WORDS.test(said)) throw new ModelError("rate_limited", said);
+    throw new ModelError("malformed_output", "the CLI did not return JSON");
+  }
   const text = typeof result.result === "string" ? result.result : "";
   if (result.is_error === true) {
     throw new ModelError(LIMIT_WORDS.test(text) ? "rate_limited" : "unavailable", text.slice(0, 300) || "the CLI reported an error");
@@ -129,5 +133,18 @@ export function parseCliResult(stdout: string): ModelOutput {
   if (result.structured_output && typeof result.structured_output === "object") {
     return { text: text || JSON.stringify(result.structured_output), json: result.structured_output };
   }
-  return { text, json: extractJson(text) };
+  try {
+    return { text, json: extractJson(text) };
+  } catch (err) {
+    // A notice in place of an answer ("You've hit your usage limit"), not
+    // flagged as an error: not a bad answer, but no answer. Waiting, or the
+    // next model, may do; asking the same CLI again at once will not.
+    if (LIMIT_WORDS.test(text)) throw new ModelError("rate_limited", oneLine(text));
+    throw err;
+  }
+}
+
+/** A CLI's words on one line, cut short, for an error message. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, 300);
 }

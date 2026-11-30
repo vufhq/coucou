@@ -316,6 +316,27 @@ describe("reliability", () => {
 });
 
 describe("model retries", () => {
+  it("shows the model what was wrong, and says which model and why when it never answers right", async () => {
+    const tooLong = { kind: "action", note: "x".repeat(301), op: "fs.list", args: {} };
+    const prompts: string[] = [];
+    const { r } = await setup([
+      tooLong,
+      (input) => {
+        prompts.push(input.prompt);
+        return tooLong;
+      },
+      tooLong,
+    ]);
+    const task = await submit(r);
+    const events = await taskEnd(r, task.id);
+    expect(prompts[0]).toMatch(/Your previous answer was refused: the answer is not a decision object \(note: /);
+    const failed = events.at(-1)!;
+    expect(failed).toMatchObject({ type: "task.failed", payload: { reason: "model_error" } });
+    expect(String(failed.payload.message)).toMatch(
+      /^the model kept answering in a form the backend cannot use \(last: scripted: the answer is not a decision object \(note: /,
+    );
+  });
+
   it("asks again when the model timed out or could not be reached", async () => {
     const { r, model } = await setup([
       new ModelError("timeout", "no answer within 180 s"),

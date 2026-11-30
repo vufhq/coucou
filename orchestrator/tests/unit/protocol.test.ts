@@ -52,6 +52,14 @@ describe("decisions", () => {
     });
   });
 
+  it("says which field of an answer is wrong, so the model can fix that one", () => {
+    const long = parseDecision({ kind: "action", note: "x".repeat(301), op: "fs.list", args: {} });
+    expect(long.ok).toBe(false);
+    expect(!long.ok && long.error).toMatch(/^the answer is not a decision object \(note: .*300/);
+    expect(parseDecision(undefined)).toEqual({ ok: false, error: "the answer is not a JSON object" });
+    expect(parseDecision(["done"])).toEqual({ ok: false, error: "the answer is not a JSON object" });
+  });
+
   it("parses questions and goal completion metadata within their limits", () => {
     expect(parseDecision({ kind: "ask", question: "Which format?", options: ["Markdown", "Text"] })).toEqual({
       ok: true,
